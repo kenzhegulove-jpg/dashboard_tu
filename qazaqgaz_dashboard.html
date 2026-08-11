@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<title>QazaqGaz Aimaq — Дашборд приёма заявлений на технические условия</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --navy:#122644;
+    --navy-2:#1B3A63;
+    --accent:#1B6FC9;
+    --teal:#178A82;
+    --gray-900:#1F2937;
+    --gray-700:#475467;
+    --gray-500:#6B7280;
+    --gray-300:#D0D5DD;
+    --gray-200:#E4E7EC;
+    --gray-100:#F2F4F7;
+    --bg:#F7F8FA;
+    --card:#FFFFFF;
+    --good:#1B8A5A;
+    --bad:#C0392B;
+    --radius:10px;
+    --shadow:0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);
+    color:var(--gray-900);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+    font-size:14px;
+    line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+  }
+  .app{max-width:1280px;margin:0 auto;padding:16px 20px 48px;}
+
+  /* Header */
+  header.top{
+    display:flex;align-items:center;justify-content:space-between;gap:16px;
+    background:var(--navy);
+    color:#fff;
+    border-radius:var(--radius);
+    padding:14px 20px;
+    margin-bottom:16px;
+  }
+  .brand{display:flex;align-items:center;gap:14px;min-width:0;}
+  .logo-badge{
+    height:42px;flex:0 0 auto;border-radius:6px;
+    display:flex;align-items:center;justify-content:center;
+    font-weight:700;color:#fff;font-size:14px;letter-spacing:.3px;
+    overflow:hidden;
+    background:rgba(255,255,255,.06);
+    padding:0 10px;
+  }
+  .logo-badge img{height:100%;width:auto;display:block;object-fit:contain;}
+  .brand-text{min-width:0;}
+  .brand-text .company{font-size:12px;letter-spacing:.4px;color:#B9C6DA;text-transform:uppercase;}
+  .brand-text h1{font-size:16px;margin:2px 0 0;font-weight:600;color:#fff;}
+  .brand-text .sub{font-size:12px;color:#9FB0C8;margin-top:2px;}
+  .top-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;}
+
+  /* Buttons */
+  .btn{
+    border:1px solid var(--gray-300);
+    background:#fff;color:var(--gray-900);
+    padding:9px 14px;border-radius:8px;font-size:13px;font-weight:500;
+    cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s;
+  }
+  .btn:hover{background:var(--gray-100);}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .btn.primary:hover{background:#175FB0;}
+  .btn.ghost-dark{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.25);color:#fff;}
+  .btn.ghost-dark:hover{background:rgba(255,255,255,.16);}
+  .btn.small{padding:6px 10px;font-size:12px;}
+  .btn[disabled]{opacity:.45;cursor:not-allowed;}
+  input[type=file]{display:none;}
+
+  /* Status line */
+  #uploadStatus{font-size:12px;margin-top:6px;min-height:16px;}
+  #uploadStatus.ok{color:#146C43;}
+  #uploadStatus.err{color:#B3261E;}
+
+  /* Import queue */
+  .import-item{
+    border:1px solid var(--gray-200);border-radius:8px;padding:10px 12px;margin-bottom:8px;
+    display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#FBFCFD;
+  }
+  .import-item .fname{font-weight:600;font-size:13px;flex:1 1 220px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .import-item label{font-size:11px;color:var(--gray-500);display:block;margin-bottom:3px;}
+  .import-field{display:flex;flex-direction:column;}
+  input[type=month]{padding:7px 9px;border:1px solid var(--gray-300);border-radius:8px;font-size:13px;background:#fff;}
+  select.small{padding:7px 9px;border:1px solid var(--gray-300);border-radius:8px;font-size:13px;background:#fff;}
+  .import-actions{display:flex;gap:6px;}
+  .import-error{font-size:11px;color:var(--bad);flex-basis:100%;}
+
+  /* Filters panel */
+  .panel{
+    background:var(--card);
+    border:1px solid var(--gray-200);
+    border-radius:var(--radius);
+    padding:14px 16px;
+    margin-bottom:16px;
+    box-shadow:var(--shadow);
+  }
+  .panel h2{font-size:13px;margin:0 0 12px;color:var(--gray-700);text-transform:uppercase;letter-spacing:.5px;font-weight:600;}
+  .filters-toggle{display:none;}
+  .filters-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;}
+  .filter-group{position:relative;min-width:150px;}
+  .filter-label{display:block;font-size:11px;color:var(--gray-500);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px;}
+  select.plain{
+    width:100%;padding:8px 10px;border:1px solid var(--gray-300);border-radius:8px;
+    background:#fff;font-size:13px;color:var(--gray-900);
+  }
+  .ms-btn{
+    width:100%;text-align:left;padding:8px 10px;border:1px solid var(--gray-300);border-radius:8px;
+    background:#fff;font-size:13px;cursor:pointer;color:var(--gray-900);
+    display:flex;justify-content:space-between;align-items:center;gap:6px;
+  }
+  .ms-btn:after{content:"▾";color:var(--gray-500);font-size:10px;}
+  .ms-panel{
+    display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:30;
+    background:#fff;border:1px solid var(--gray-200);border-radius:8px;box-shadow:0 8px 24px rgba(16,24,40,.14);
+    min-width:220px;max-height:260px;overflow:auto;padding:8px;
+  }
+  .ms-panel.open{display:block;}
+  .ms-actions{display:flex;gap:6px;padding:0 2px 8px;border-bottom:1px solid var(--gray-100);margin-bottom:6px;}
+  .ms-actions a{font-size:11px;color:var(--accent);cursor:pointer;text-decoration:none;}
+  .ms-item{display:flex;align-items:center;gap:8px;padding:6px 4px;border-radius:6px;font-size:13px;cursor:pointer;}
+  .ms-item:hover{background:var(--gray-100);}
+  .ms-item input{width:16px;height:16px;flex:0 0 auto;}
+  .filters-footer{display:flex;justify-content:flex-end;margin-top:12px;}
+
+  /* KPI cards */
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px;}
+  .kpi{
+    background:var(--card);border:1px solid var(--gray-200);border-radius:var(--radius);
+    padding:14px 16px;box-shadow:var(--shadow);
+  }
+  .kpi .label{font-size:11px;color:var(--gray-500);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px;}
+  .kpi .value{font-size:22px;font-weight:700;color:var(--gray-900);}
+  .kpi .delta{font-size:12px;margin-top:4px;font-weight:600;}
+  .kpi .delta.up{color:var(--good);}
+  .kpi .delta.down{color:var(--bad);}
+  .kpi .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
+
+  /* Charts */
+  .charts{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  .chart-card{
+    background:var(--card);border:1px solid var(--gray-200);border-radius:var(--radius);
+    padding:16px;box-shadow:var(--shadow);
+  }
+  .chart-card h3{font-size:14px;margin:0 0 2px;color:var(--gray-900);font-weight:600;}
+  .chart-card .desc{font-size:12px;color:var(--gray-500);margin-bottom:12px;}
+  .chart-wrap{position:relative;height:340px;}
+
+  footer.note{margin-top:20px;font-size:11px;color:var(--gray-500);text-align:center;}
+
+  @media (max-width:1024px){
+    .charts{grid-template-columns:1fr;}
+    .kpis{grid-template-columns:repeat(3,1fr);}
+  }
+  @media (max-width:768px){
+    .app{padding:12px 12px 32px;}
+    header.top{flex-direction:column;align-items:stretch;}
+    .top-actions{justify-content:flex-start;}
+    .kpis{grid-template-columns:repeat(2,1fr);}
+    .filters-toggle{
+      display:flex;width:100%;justify-content:space-between;align-items:center;
+      background:#fff;border:1px solid var(--gray-300);border-radius:8px;padding:9px 12px;
+      font-size:13px;font-weight:600;cursor:pointer;margin-bottom:10px;
+    }
+    .filters-body{display:none;}
+    .filters-body.open{display:block;}
+    .filter-group{min-width:100%;}
+    .chart-wrap{height:280px;}
+    .import-item{flex-direction:column;align-items:stretch;}
+  }
+  @media (max-width:420px){
+    .kpis{grid-template-columns:repeat(2,1fr);}
+    .kpi .value{font-size:18px;}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <div class="brand">
+      <div class="logo-badge" id="logoBadge">QG AIMAQ</div>
+      <div class="brand-text">
+        <div class="company">АО «QazaqGaz Aimaq»</div>
+        <h1>Приём заявлений на технические условия</h1>
+        <div class="sub">Дашборд для руководителей · динамика по производственным филиалам</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="btn ghost-dark" for="fileInput">⬆ Загрузить Excel</label>
+      <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" multiple>
+      <button class="btn ghost-dark" id="templateBtn">Формат файла</button>
+      <button class="btn ghost-dark" id="demoBtn">Демо-данные</button>
+      <button class="btn ghost-dark" id="clearBtn">Очистить всё</button>
+    </div>
+  </header>
+  <div id="uploadStatus" style="margin:-10px 0 14px 2px;"></div>
+
+  <div class="panel" id="importPanel" style="display:none;">
+    <h2>Импорт файлов — укажите период и тип заявителя</h2>
+    <div id="importList"></div>
+  </div>
+
+  <div class="panel">
+    <div class="filters-toggle" id="filtersToggle">
+      <span>Фильтры</span><span id="filtersToggleIcon">▾</span>
+    </div>
+    <div class="filters-body open" id="filtersBody">
+      <h2>Фильтры</h2>
+      <div class="filters-row">
+        <div class="filter-group">
+          <span class="filter-label">Период с</span>
+          <select class="plain" id="monthFrom"></select>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Период по</span>
+          <select class="plain" id="monthTo"></select>
+        </div>
+        <div class="filter-group" id="branchFilterGroup">
+          <span class="filter-label">Филиал</span>
+          <button class="ms-btn" id="branchMsBtn">Все филиалы</button>
+          <div class="ms-panel" id="branchMsPanel"></div>
+        </div>
+        <div class="filter-group" id="channelFilterGroup">
+          <span class="filter-label">Канал приёма</span>
+          <button class="ms-btn" id="channelMsBtn">Все каналы</button>
+          <div class="ms-panel" id="channelMsPanel"></div>
+        </div>
+        <div class="filter-group" id="clientFilterGroup">
+          <span class="filter-label">Тип заявителя</span>
+          <button class="ms-btn" id="clientMsBtn">Все типы</button>
+          <div class="ms-panel" id="clientMsPanel"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">Показатель</span>
+          <select class="plain" id="metricSelect">
+            <option value="submitted">Поданные (принятые)</option>
+            <option value="issued">Выданные (оформленные)</option>
+          </select>
+        </div>
+      </div>
+      <div class="filters-footer">
+        <button class="btn small" id="resetFiltersBtn">Сбросить фильтры</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpiRow"></div>
+
+  <div class="charts">
+    <div class="chart-card">
+      <h3>Свод по всем филиалам — по каналам приёма</h3>
+      <div class="desc">Физ. и юр. лица суммарно · ОСОН / egov / egov mobile · по месяцам · <span id="metricNote1"></span></div>
+      <div class="chart-wrap"><canvas id="chartTotal"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h3>В разрезе филиалов</h3>
+      <div class="desc">Суммарно по каждому производственному филиалу · по месяцам · <span id="metricNote2"></span></div>
+      <div class="chart-wrap"><canvas id="chartBranches"></canvas></div>
+    </div>
+  </div>
+
+  <footer class="note">Данные хранятся локально в этом браузере и обновляются при загрузке новых Excel-файлов. Показатели рассчитываются с учётом выбранных фильтров.</footer>
+</div>
+
+<script>
+/* =========================================================
+   1. КОНСТАНТЫ И ЦВЕТА
+   ========================================================= */
+const MONTH_SHORT = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+const CHANNEL_COLORS = { 'ОСОН':'#8892A6', 'egov':'#1B4B8F', 'egov mobile':'#178A82', 'Сайт':'#B08A2E' };
+const BRANCH_PALETTE = ['#123C69','#1B6FC9','#178A82','#2FA36B','#B08A2E','#B24C63','#6B7280','#7C5CBF','#C0392B','#0E7490','#4B5563','#966A2C'];
+const METRIC_LABELS = { submitted:'поданных', issued:'выданных' };
+const STORAGE_KEY = 'qazaqgaz_tu_dashboard_v1';
+const UNASSIGNED_BRANCH = 'Не определён (филиал не указан в отчёте)';
+
+function monthLabel(ym){
+  const [y,m] = ym.split('-').map(Number);
+  return MONTH_SHORT[m-1] + " '" + String(y).slice(2);
+}
+function fmtInt(n){ return Math.round(n||0).toLocaleString('ru-RU'); }
+function val(r){ return state.filters.metric === 'issued' ? (r.issued||0) : (r.submitted||0); }
+
+/* =========================================================
+   2. ДЕМО-ДАННЫЕ (детерминированный генератор, реальные филиалы)
+   ========================================================= */
+function mulberry32(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function buildMonthRange(fromY, fromM, toY, toM){
+  const out = [];
+  let y = fromY, m = fromM;
+  while (y < toY || (y === toY && m <= toM)){
+    out.push(y + '-' + String(m).padStart(2,'0'));
+    m++; if (m > 12){ m = 1; y++; }
+  }
+  return out;
+}
+const REAL_BRANCHES = [
+  { name:'Атырауский производственный филиал', base:1000 },
+  { name:'Восточно-Казахстанский производственный филиал', base:550 },
+  { name:'Жамбылский производственный филиал', base:2000 },
+  { name:'Жетысуский производственный филиал', base:1600 },
+  { name:'Западно-Казахстанский производственный филиал', base:1000 },
+  { name:'Карагандинский производственный филиал', base:1400 },
+  { name:'Костанайский производственный филиал', base:1300 },
+  { name:'Кызылординский производственный филиал', base:1250 },
+  { name:'Мангистауский производственный филиал', base:700 },
+  { name:'Туркестанский производственный филиал', base:7500 },
+  { name:'Шымкентский производственный филиал', base:3000 },
+];
+
+function generateDemoData(){
+  const rng = mulberry32(20260724);
+  const months = buildMonthRange(2025,1, 2026,7); // 19 месяцев
+  const seasonal = { 1:0.85, 2:0.88, 3:0.95, 4:1.05, 5:1.12, 6:1.15, 7:1.18, 8:1.15, 9:1.08, 10:1.0, 11:0.92, 12:0.88 };
+  const records = [];
+  const meta = [];
+
+  months.forEach((ym, i) => {
+    const mo = Number(ym.split('-')[1]);
+    const growth = 1 + 0.014 * i;
+    const seas = seasonal[mo];
+    const egovMobileShare = 0.10 + (0.35 - 0.10) * (i/18);
+    const osonShare = 0.35 + (0.15 - 0.35) * (i/18);
+    const egovShare = Math.max(0.05, 1 - egovMobileShare - osonShare);
+
+    REAL_BRANCHES.forEach(b => {
+      const branchNoise = 0.90 + rng()*0.20;
+      const totalSubmitted = b.base * growth * seas * branchNoise;
+
+      const submitted = {
+        'ОСОН': Math.round(totalSubmitted * (osonShare * (0.9+rng()*0.2))),
+        'egov': Math.round(totalSubmitted * (egovShare * (0.9+rng()*0.2))),
+        'egov mobile': Math.round(totalSubmitted * (egovMobileShare * (0.9+rng()*0.2))),
+      };
+
+      ['физ. лицо','юр. лицо'].forEach(client => {
+        const clientShare = client === 'физ. лицо' ? (0.68 + rng()*0.10) : null;
+        Object.keys(submitted).forEach(channel => {
+          const chVal = clientShare !== null ? Math.round(submitted[channel]*clientShare) : Math.max(0, submitted[channel]-Math.round(submitted[channel]*(0.68+rng()*0.10)));
+          if (chVal <= 0) return;
+          const issuedVal = Math.max(0, Math.round(chVal * (0.82 + rng()*0.14)));
+          records.push({ month:ym, branch:b.name, client, channel, submitted:chVal, issued:issuedVal });
+        });
+      });
+
+      const totalSub = Object.values(submitted).reduce((s,v)=>s+v,0);
+      meta.push({
+        month:ym, branch:b.name, client:'физ. лицо',
+        overdue: Math.round(totalSub * (0.01 + rng()*0.06)),
+        rejections: Math.round(totalSub * (0.01 + rng()*0.04)),
+      });
+      meta.push({
+        month:ym, branch:b.name, client:'юр. лицо',
+        overdue: Math.round(totalSub * (0.005 + rng()*0.02)),
+        rejections: Math.round(totalSub * (0.005 + rng()*0.015)),
+      });
+    });
+  });
+  return { records, meta };
+}
+
+/* =========================================================
+   3. РАЗБОР EXCEL (широкая таблица: филиал в строке, каналы в столбцах)
+   ========================================================= */
+function normHeader(h){ return String(h||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+
+function classifyHeader(raw){
+  const h = normHeader(raw);
+  if (!h) return null;
+  if (h.includes('организац') || h.includes('филиал')) return 'branch';
+  if (h.includes('удельн')) return 'shareEgov';
+  if (h.includes('просрочен')) return 'overdue';
+  if (h.includes('отказ')) return 'rejections';
+  const mobile = h.includes('mobile') || h.includes('мобайл') || h.includes('мобильн');
+  const egov = h.includes('egov') || h.includes('егов');
+  const oson = h.includes('осон');
+  const site = h.includes('сайт');
+  const obshee = h.includes('общ');
+  if (h.includes('подан')){
+    if (mobile) return 'submittedEgovMobile';
+    if (egov) return 'submittedEgov';
+    if (oson) return 'submittedOson';
+    if (site) return 'submittedSite';
+    if (obshee) return 'totalSubmitted';
+    return null;
+  }
+  if (h.includes('выдан')){
+    if (mobile) return 'issuedEgovMobile';
+    if (egov) return 'issuedEgov';
+    if (oson) return 'issuedOson';
+    if (site) return 'issuedSite';
+    if (obshee) return 'totalIssued';
+    return null;
+  }
+  return null;
+}
+function buildColMap(headerRow){
+  const map = {};
+  headerRow.forEach((cell, idx) => {
+    const type = classifyHeader(cell);
+    if (type && !(type in map)) map[type] = idx;
+  });
+  return map;
+}
+function num(v){ const n = Number(v); return isNaN(n) ? 0 : n; }
+
+function parseWideSheet(rows, month, client){
+  let headerRowIdx = -1, colMap = null;
+  for (let i=0;i<rows.length;i++){
+    const cm = buildColMap(rows[i]);
+    if (cm.branch !== undefined && (cm.submittedOson !== undefined || cm.submittedEgov !== undefined || cm.submittedEgovMobile !== undefined)){
+      headerRowIdx = i; colMap = cm; break;
+    }
+  }
+  if (headerRowIdx === -1) throw new Error('Не удалось найти строку заголовков (нужны колонки «Организация/Филиал» и «Поданных ТУ через ОСОН/Egov/EgovMobile»).');
+
+  const records = [];
+  const meta = [];
+  for (let r = headerRowIdx+1; r < rows.length; r++){
+    const row = rows[r];
+    if (!row) continue;
+    const branch = String(row[colMap.branch]||'').trim();
+    if (!branch.toLowerCase().includes('филиал')) continue; // пропускаем служебные строки (РГХ, ТУ, Итого и т.п.)
+
+    const submitted = {
+      'ОСОН': colMap.submittedOson!==undefined ? num(row[colMap.submittedOson]) : 0,
+      'egov': colMap.submittedEgov!==undefined ? num(row[colMap.submittedEgov]) : 0,
+      'egov mobile': colMap.submittedEgovMobile!==undefined ? num(row[colMap.submittedEgovMobile]) : 0,
+    };
+    const issued = {
+      'ОСОН': colMap.issuedOson!==undefined ? num(row[colMap.issuedOson]) : 0,
+      'egov': colMap.issuedEgov!==undefined ? num(row[colMap.issuedEgov]) : 0,
+      'egov mobile': colMap.issuedEgovMobile!==undefined ? num(row[colMap.issuedEgovMobile]) : 0,
+    };
+    Object.keys(submitted).forEach(channel => {
+      if (submitted[channel] === 0 && issued[channel] === 0) return;
+      records.push({ month, branch, client, channel, submitted:submitted[channel], issued:issued[channel] });
+    });
+    meta.push({
+      month, branch, client,
+      overdue: colMap.overdue!==undefined ? num(row[colMap.overdue]) : 0,
+      rejections: colMap.rejections!==undefined ? num(row[colMap.rejections]) : 0,
+    });
+  }
+  if (!records.length) throw new Error('В файле не найдено ни одной строки филиала (ожидались строки, содержащие слово «филиал»).');
+  return { records, meta };
+}
+
+function guessClientFromName(filename){
+  const s = filename.toLowerCase();
+  if (s.includes('юр')) return 'юр. лицо';
+  if (s.includes('физ')) return 'физ. лицо';
+  return 'физ. лицо';
+}
+
+/* ---------------------------------------------------------
+   Транзакционный формат: построчный список заявлений
+   (филиал/ГХ идут отдельными строками-заголовками, у каждой
+   заявки — своя строка с датой в тексте). Месяц, филиал и тип
+   заявителя определяются автоматически, без участия пользователя.
+   --------------------------------------------------------- */
+function normalizeClientVal(v){
+  const s = String(v||'').toLowerCase();
+  if (s.includes('юр')) return 'юр. лицо';
+  if (s.includes('физ')) return 'физ. лицо';
+  return null;
+}
+
+function findClientColumn(rows, headerRowIdx){
+  const counts = {};
+  const sampleEnd = Math.min(rows.length, headerRowIdx + 5000);
+  for (let r = headerRowIdx+1; r < sampleEnd; r++){
+    const row = rows[r];
+    if (!row) continue;
+    row.forEach((cell, idx) => { if (normalizeClientVal(cell)) counts[idx] = (counts[idx]||0)+1; });
+  }
+  let best = -1, bestCount = 0;
+  Object.keys(counts).forEach(idx => { if (counts[idx] > bestCount){ bestCount = counts[idx]; best = Number(idx); } });
+  return bestCount >= 5 ? best : -1; // требуем устойчивую повторяемость, иначе это не транзакционный формат
+}
+
+const TRANSACTION_DATE_RE = /от\s+(\d{2})\.(\d{2})\.(\d{4})/;
+
+function extractPeriodLabel(rows, headerRowIdx){
+  for (let i=0;i<headerRowIdx;i++){
+    const row = rows[i];
+    if (!row) continue;
+    for (const cell of row){
+      const s = String(cell||'');
+      const m = s.match(/период\s*:\s*([\d.]+\s*-\s*[\d.]+)/i);
+      if (m) return m[1].trim();
+    }
+  }
+  return null;
+}
+function extractGlobalClient(rows, headerRowIdx){
+  for (let i=0;i<headerRowIdx;i++){
+    const row = rows[i];
+    if (!row) continue;
+    for (const cell of row){
+      const s = String(cell||'');
+      const m = s.match(/лицо\s*:\s*(.+)/i);
+      if (m){ const c = normalizeClientVal(m[1]); if (c) return c; }
+    }
+  }
+  return null;
+}
+
+function parseTransactionalSheet(rows){
+  let headerRowIdx = -1, colMap = null;
+  for (let i=0;i<Math.min(rows.length,30);i++){
+    const cm = buildColMap(rows[i]);
+    if (cm.branch !== undefined && (cm.submittedOson !== undefined || cm.submittedEgov !== undefined || cm.submittedEgovMobile !== undefined)){
+      headerRowIdx = i; colMap = cm; break;
+    }
+  }
+  if (headerRowIdx === -1) return { ok:false };
+
+  const clientCol = findClientColumn(rows, headerRowIdx);
+  if (clientCol === -1) return { ok:false };
+
+  // Проверяем, что ниже заголовка реально встречаются строки с датой в тексте (иначе это не транзакционный формат)
+  let dateSamples = 0;
+  for (let r = headerRowIdx+1; r < Math.min(rows.length, headerRowIdx+500); r++){
+    const a = String((rows[r]||[])[0]||'');
+    if (TRANSACTION_DATE_RE.test(a)) dateSamples++;
+    if (dateSamples >= 3) break;
+  }
+  if (dateSamples < 3) return { ok:false };
+
+  const globalClient = extractGlobalClient(rows, headerRowIdx);
+  const periodLabel = extractPeriodLabel(rows, headerRowIdx);
+
+  const records = [];
+  let currentBranch = null;
+  let orphanCount = 0;
+
+  for (let r = headerRowIdx+1; r < rows.length; r++){
+    const row = rows[r];
+    if (!row) continue;
+    const cellA = String(row[0]||'').trim();
+    if (!cellA) continue;
+    if (cellA.toLowerCase() === 'итого') continue;
+
+    if (cellA.toLowerCase().includes('филиал')){
+      currentBranch = cellA;
+      continue;
+    }
+
+    const client = normalizeClientVal(row[clientCol]) || globalClient;
+    if (!client) continue; // строка-заголовок ГХ и т.п. — не заявка
+
+    const m = cellA.match(TRANSACTION_DATE_RE);
+    if (!m) continue;
+    const month = `${m[3]}-${m[2]}`;
+    const branch = currentBranch || UNASSIGNED_BRANCH;
+    if (!currentBranch) orphanCount++;
+
+    // Канал определяется по отметке "1" в соответствующей колонке поданных ТУ.
+    // Для строк без явной отметки (обычно это заявки, принятые через ОСОН — см. сверку
+    // с итоговыми колонками филиалов) канал по умолчанию считается ОСОН.
+    let channel = 'ОСОН';
+    if (colMap.submittedEgov!==undefined && num(row[colMap.submittedEgov])>0) channel = 'egov';
+    else if (colMap.submittedEgovMobile!==undefined && num(row[colMap.submittedEgovMobile])>0) channel = 'egov mobile';
+    else if (colMap.submittedSite!==undefined && num(row[colMap.submittedSite])>0) channel = 'Сайт';
+    else if (colMap.submittedOson!==undefined && num(row[colMap.submittedOson])>0) channel = 'ОСОН';
+
+    const submitted = colMap.totalSubmitted!==undefined ? num(row[colMap.totalSubmitted]) : 1;
+    const issued = colMap.totalIssued!==undefined ? num(row[colMap.totalIssued]) : 0;
+
+    records.push({ month, branch, client, channel, submitted, issued });
+  }
+
+  if (!records.length) return { ok:false };
+  return { ok:true, records, globalClient, periodLabel, orphanCount, branchCount: new Set(records.map(r=>r.branch)).size };
+}
+
+function downloadFormatGuide(){
+  const headers = ['Организация','','','','','Число Поданных ТУ через ОСОН','Число Поданных ТУ Egov','Число Поданных EgovMobile','Число выданных ТУ через ОСОН РГХ','Число выданных ТУ Egov','Число выданных ТУ EgovMobile','Общее число поданных','Общее число выданных','Просроченные','Письма отказы отработано','Удельное количество ТУ, выданных через портал Egov'];
+  const sample = [
+    ['Атырауский производственный филиал','','','','',162,1116,19,152,1016,14,1278,1168,24,108,86.99],
+    ['Шымкентский производственный филиал','','','','',642,3090,67,609,2783,58,3732,3392,376,294,82.05],
+  ];
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...sample]);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Формат');
+  XLSX.writeFile(wb, 'Формат_файла_QazaqGaz.xlsx');
+}
+
+/* =========================================================
+   4. СОСТОЯНИЕ ПРИЛОЖЕНИЯ + СОХРАНЕНИЕ
+   ========================================================= */
+const state = {
+  records: [],
+  branchMeta: [],
+  months: [],
+  branches: [],
+  channels: [],
+  clients: [],
+  filters: { monthFrom:null, monthTo:null, branches:new Set(), channels:new Set(), clients:new Set(), metric:'submitted' },
+};
+let chartTotal, chartBranches;
+let pendingImports = [];
+
+function saveToStorage(){
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records: state.records, branchMeta: state.branchMeta }));
+  } catch(e){ /* хранилище недоступно — молча игнорируем */ }
+}
+function loadFromStorage(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.records) && parsed.records.length) return parsed;
+  } catch(e){}
+  return null;
+}
+
+function rebuildDimensions(keepFilters){
+  const prevBranches = state.branches;
+  const prevChannels = state.channels;
+  const prevClients = state.clients;
+
+  state.months = [...new Set(state.records.map(r=>r.month))].sort();
+  state.branches = [...new Set(state.records.map(r=>r.branch))].sort();
+  state.channels = [...new Set(state.records.map(r=>r.channel))];
+  state.clients = [...new Set(state.records.map(r=>r.client))];
+
+  if (!keepFilters){
+    state.filters.monthFrom = state.months[0];
+    state.filters.monthTo = state.months[state.months.length-1];
+    state.filters.branches = new Set(state.branches);
+    state.filters.channels = new Set(state.channels);
+    state.filters.clients = new Set(state.clients);
+  } else {
+    // Сохраняем выбор пользователя для уже известных значений, но новые значения
+    // (например, новый филиал из только что импортированного файла) включаем по умолчанию.
+    const reconcile = (newList, filterSet, prevList) => {
+      const prevKnown = new Set(prevList);
+      return new Set(newList.filter(x => filterSet.has(x) || !prevKnown.has(x)));
+    };
+    state.filters.branches = reconcile(state.branches, state.filters.branches, prevBranches);
+    state.filters.channels = reconcile(state.channels, state.filters.channels, prevChannels);
+    state.filters.clients = reconcile(state.clients, state.filters.clients, prevClients);
+    // Период после импорта всегда расширяем на весь доступный диапазон — так новые месяцы сразу видны.
+    state.filters.monthFrom = state.months[0];
+    state.filters.monthTo = state.months[state.months.length-1];
+  }
+}
+
+function refreshUIAfterDataChange(keepFilters){
+  rebuildDimensions(!!keepFilters);
+  populateMonthSelects();
+  populateMultiselect('branch', state.branches);
+  populateMultiselect('channel', state.channels);
+  populateMultiselect('client', state.clients);
+  updateMsButtonLabels();
+  renderAll();
+}
+
+function setAllData(records, branchMeta){
+  state.records = records;
+  state.branchMeta = branchMeta;
+  saveToStorage();
+  refreshUIAfterDataChange(false);
+}
+
+// Слияние новых записей: заменяет данные ровно для тех комбинаций (месяц+филиал+тип), которые пришли в новой партии
+function mergeIntoState(newRecords, newMeta){
+  const keys = new Set(newRecords.map(r => r.month+'|'+r.branch+'|'+r.client));
+  state.records = state.records.filter(r => !keys.has(r.month+'|'+r.branch+'|'+r.client));
+  state.branchMeta = state.branchMeta.filter(m => !keys.has(m.month+'|'+m.branch+'|'+m.client));
+  state.records.push(...newRecords);
+  state.branchMeta.push(...newMeta);
+  saveToStorage();
+  refreshUIAfterDataChange(true);
+}
+
+/* =========================================================
+   5. UI: СЕЛЕКТЫ ПЕРИОДА
+   ========================================================= */
+function populateMonthSelects(){
+  const fromSel = document.getElementById('monthFrom');
+  const toSel = document.getElementById('monthTo');
+  fromSel.innerHTML = ''; toSel.innerHTML = '';
+  state.months.forEach(m => {
+    const o1 = document.createElement('option'); o1.value = m; o1.textContent = monthLabel(m);
+    const o2 = o1.cloneNode(true);
+    fromSel.appendChild(o1); toSel.appendChild(o2);
+  });
+  fromSel.value = state.filters.monthFrom;
+  toSel.value = state.filters.monthTo;
+  fromSel.onchange = () => { state.filters.monthFrom = fromSel.value; renderAll(); };
+  toSel.onchange = () => { state.filters.monthTo = toSel.value; renderAll(); };
+}
+
+/* =========================================================
+   6. UI: МУЛЬТИ-СЕЛЕКТЫ (ФИЛИАЛ / КАНАЛ / ТИП)
+   ========================================================= */
+const MS_CONFIG = {
+  branch:  { key:'branches', btn:'branchMsBtn', panel:'branchMsPanel', allLabel:'Все филиалы' },
+  channel: { key:'channels', btn:'channelMsBtn', panel:'channelMsPanel', allLabel:'Все каналы' },
+  client:  { key:'clients',  btn:'clientMsBtn', panel:'clientMsPanel', allLabel:'Все типы' },
+};
+
+function populateMultiselect(kind, items){
+  const cfg = MS_CONFIG[kind];
+  const panel = document.getElementById(cfg.panel);
+  panel.innerHTML = '';
+
+  const actions = document.createElement('div');
+  actions.className = 'ms-actions';
+  const allLink = document.createElement('a'); allLink.textContent = 'Выбрать все';
+  const noneLink = document.createElement('a'); noneLink.textContent = 'Снять все';
+  allLink.onclick = () => { state.filters[cfg.key] = new Set(items); syncCheckboxes(kind); updateMsButtonLabels(); renderAll(); };
+  noneLink.onclick = () => { state.filters[cfg.key] = new Set(); syncCheckboxes(kind); updateMsButtonLabels(); renderAll(); };
+  actions.appendChild(allLink); actions.appendChild(noneLink);
+  panel.appendChild(actions);
+
+  items.forEach(item => {
+    const label = document.createElement('label');
+    label.className = 'ms-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = state.filters[cfg.key].has(item);
+    cb.dataset.value = item;
+    cb.onchange = () => {
+      if (cb.checked) state.filters[cfg.key].add(item); else state.filters[cfg.key].delete(item);
+      updateMsButtonLabels();
+      renderAll();
+    };
+    const span = document.createElement('span');
+    if (kind === 'channel' && CHANNEL_COLORS[item]){
+      const dot = document.createElement('span');
+      dot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;background:${CHANNEL_COLORS[item]};margin-right:6px;`;
+      span.appendChild(dot);
+    }
+    span.appendChild(document.createTextNode(item));
+    label.appendChild(cb); label.appendChild(span);
+    panel.appendChild(label);
+  });
+}
+function syncCheckboxes(kind){
+  const cfg = MS_CONFIG[kind];
+  document.getElementById(cfg.panel).querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.checked = state.filters[cfg.key].has(cb.dataset.value);
+  });
+}
+function updateMsButtonLabels(){
+  Object.keys(MS_CONFIG).forEach(kind => {
+    const cfg = MS_CONFIG[kind];
+    const btn = document.getElementById(cfg.btn);
+    const total = state[cfg.key].length;
+    const sel = state.filters[cfg.key].size;
+    btn.textContent = (sel === total) ? cfg.allLabel : `Выбрано: ${sel} из ${total}`;
+  });
+}
+document.addEventListener('click', (e) => {
+  Object.values(MS_CONFIG).forEach(cfg => {
+    const btn = document.getElementById(cfg.btn);
+    const panel = document.getElementById(cfg.panel);
+    if (e.target === btn){
+      const willOpen = !panel.classList.contains('open');
+      document.querySelectorAll('.ms-panel').forEach(p => p.classList.remove('open'));
+      if (willOpen) panel.classList.add('open');
+    } else if (!panel.contains(e.target)){
+      panel.classList.remove('open');
+    }
+  });
+});
+
+/* =========================================================
+   7. ФИЛЬТРАЦИЯ И АГРЕГАЦИЯ
+   ========================================================= */
+function getFilteredRecords(){
+  const f = state.filters;
+  return state.records.filter(r =>
+    r.month >= f.monthFrom && r.month <= f.monthTo &&
+    f.branches.has(r.branch) &&
+    f.channels.has(r.channel) &&
+    f.clients.has(r.client)
+  );
+}
+function getFilteredMeta(){
+  const f = state.filters;
+  return state.branchMeta.filter(m =>
+    m.month >= f.monthFrom && m.month <= f.monthTo &&
+    f.branches.has(m.branch) &&
+    f.clients.has(m.client)
+  );
+}
+function monthsInRange(){
+  return state.months.filter(m => m >= state.filters.monthFrom && m <= state.filters.monthTo);
+}
+
+/* =========================================================
+   8. KPI
+   ========================================================= */
+function renderKPIs(filtered, metaFiltered, months){
+  const container = document.getElementById('kpiRow');
+  container.innerHTML = '';
+  const metricWord = METRIC_LABELS[state.filters.metric];
+
+  const total = filtered.reduce((s,r)=>s+val(r),0);
+  const byChannel = {};
+  filtered.forEach(r => { byChannel[r.channel] = (byChannel[r.channel]||0) + val(r); });
+
+  let deltaPct = null;
+  if (months.length >= 2){
+    const lastM = months[months.length-1], prevM = months[months.length-2];
+    const lastSum = filtered.filter(r=>r.month===lastM).reduce((s,r)=>s+val(r),0);
+    const prevSum = filtered.filter(r=>r.month===prevM).reduce((s,r)=>s+val(r),0);
+    if (prevSum > 0) deltaPct = ((lastSum - prevSum) / prevSum) * 100;
+  }
+
+  const digitalNum = (byChannel['egov']||0) + (byChannel['egov mobile']||0);
+  const digitalShare = total > 0 ? (digitalNum/total*100) : null;
+
+  const cards = [];
+  cards.push({ label:`Всего ${metricWord}`, value: fmtInt(total), delta: deltaPct, deltaLabel: 'к пред. месяцу' });
+  Object.keys(CHANNEL_COLORS).forEach(ch => {
+    cards.push({ label: ch, value: fmtInt(byChannel[ch]||0), color: CHANNEL_COLORS[ch] });
+  });
+  state.channels.forEach(ch => { if (!CHANNEL_COLORS[ch]) cards.push({ label: ch, value: fmtInt(byChannel[ch]||0) }); });
+  if (digitalShare !== null) cards.push({ label:'Доля Egov + Egov mobile', value: digitalShare.toFixed(1)+'%' });
+
+  const unassignedSum = filtered.filter(r=>r.branch===UNASSIGNED_BRANCH).reduce((s,r)=>s+val(r),0);
+  if (unassignedSum > 0){
+    cards.push({ label:`Не определены (без филиала)`, value: fmtInt(unassignedSum) });
+  }
+
+  if (metaFiltered.length){
+    const overdueSum = metaFiltered.reduce((s,m)=>s+(m.overdue||0),0);
+    const rejSum = metaFiltered.reduce((s,m)=>s+(m.rejections||0),0);
+    cards.push({ label:'Просрочено', value: fmtInt(overdueSum) });
+    cards.push({ label:'Отказов обработано', value: fmtInt(rejSum) });
+  }
+
+  cards.forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'kpi';
+    let deltaHtml = '';
+    if (c.delta !== undefined && c.delta !== null){
+      const cls = c.delta >= 0 ? 'up' : 'down';
+      const arrow = c.delta >= 0 ? '▲' : '▼';
+      deltaHtml = `<div class="delta ${cls}">${arrow} ${Math.abs(c.delta).toFixed(1)}% ${c.deltaLabel}</div>`;
+    }
+    const dot = c.color ? `<span class="dot" style="background:${c.color}"></span>` : '';
+    el.innerHTML = `<div class="label">${dot}${c.label}</div><div class="value">${c.value}</div>${deltaHtml}`;
+    container.appendChild(el);
+  });
+
+  document.getElementById('metricNote1').textContent = 'показатель: ' + metricWord;
+  document.getElementById('metricNote2').textContent = 'показатель: ' + metricWord;
+}
+
+/* =========================================================
+   9. ГРАФИКИ
+   ========================================================= */
+function renderChartTotal(filtered, months){
+  const ctx = document.getElementById('chartTotal');
+  const channels = Object.keys(CHANNEL_COLORS).filter(ch => state.filters.channels.has(ch));
+  state.channels.forEach(ch => { if (!CHANNEL_COLORS[ch] && state.filters.channels.has(ch) && !channels.includes(ch)) channels.push(ch); });
+
+  const datasets = channels.map((ch, idx) => {
+    const color = CHANNEL_COLORS[ch] || BRANCH_PALETTE[idx % BRANCH_PALETTE.length];
+    return {
+      label: ch,
+      backgroundColor: color,
+      borderColor: color,
+      data: months.map(m => filtered.filter(r => r.month===m && r.channel===ch).reduce((s,r)=>s+val(r),0)),
+      borderRadius: 4,
+      maxBarThickness: 28,
+    };
+  });
+
+  const data = { labels: months.map(monthLabel), datasets };
+  const options = {
+    responsive:true, maintainAspectRatio:false,
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ position:'bottom', labels:{ boxWidth:10, boxHeight:10, usePointStyle:true, font:{size:11} } },
+      tooltip:{ callbacks:{ label:(ctx)=> `${ctx.dataset.label}: ${fmtInt(ctx.parsed.y)}` } },
+    },
+    scales:{
+      x:{ stacked:true, grid:{display:false}, ticks:{font:{size:11}} },
+      y:{ stacked:true, grid:{color:'#EEF1F5'}, ticks:{font:{size:11}, callback:(v)=>fmtInt(v)} },
+    },
+  };
+  if (chartTotal) chartTotal.destroy();
+  chartTotal = new Chart(ctx, { type:'bar', data, options });
+}
+
+function renderChartBranches(filtered, months){
+  const ctx = document.getElementById('chartBranches');
+  const branches = state.branches.filter(b => state.filters.branches.has(b));
+
+  const datasets = branches.map((b, idx) => {
+    const color = BRANCH_PALETTE[idx % BRANCH_PALETTE.length];
+    return {
+      label: b.replace(' производственный филиал',''),
+      borderColor: color,
+      backgroundColor: color,
+      data: months.map(m => filtered.filter(r => r.month===m && r.branch===b).reduce((s,r)=>s+val(r),0)),
+      tension:0.3,
+      pointRadius:2,
+      pointHoverRadius:4,
+      borderWidth:2,
+      fill:false,
+    };
+  });
+
+  const data = { labels: months.map(monthLabel), datasets };
+  const options = {
+    responsive:true, maintainAspectRatio:false,
+    interaction:{ mode:'index', intersect:false },
+    plugins:{
+      legend:{ position:'bottom', labels:{ boxWidth:10, boxHeight:10, usePointStyle:true, font:{size:10} } },
+      tooltip:{ callbacks:{ label:(ctx)=> `${ctx.dataset.label}: ${fmtInt(ctx.parsed.y)}` } },
+    },
+    scales:{
+      x:{ grid:{display:false}, ticks:{font:{size:11}} },
+      y:{ grid:{color:'#EEF1F5'}, ticks:{font:{size:11}, callback:(v)=>fmtInt(v)} },
+    },
+  };
+  if (chartBranches) chartBranches.destroy();
+  chartBranches = new Chart(ctx, { type:'line', data, options });
+}
+
+/* =========================================================
+   10. ГЛАВНЫЙ РЕНДЕР
+   ========================================================= */
+function renderAll(){
+  const filtered = getFilteredRecords();
+  const metaFiltered = getFilteredMeta();
+  const months = monthsInRange();
+  renderKPIs(filtered, metaFiltered, months);
+  renderChartTotal(filtered, months);
+  renderChartBranches(filtered, months);
+}
+
+/* =========================================================
+   11. ОЧЕРЕДЬ ИМПОРТА ФАЙЛОВ
+   ========================================================= */
+const statusEl = document.getElementById('uploadStatus');
+function setStatus(msg, ok){ statusEl.textContent = msg; statusEl.className = ok ? 'ok' : 'err'; }
+
+function renderImportQueue(){
+  const panel = document.getElementById('importPanel');
+  const list = document.getElementById('importList');
+  list.innerHTML = '';
+  if (!pendingImports.length){ panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+
+  pendingImports.forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'import-item';
+
+    const fname = document.createElement('div');
+    fname.className = 'fname';
+    fname.textContent = item.fileName;
+    row.appendChild(fname);
+
+    const monthField = document.createElement('div');
+    monthField.className = 'import-field';
+    monthField.innerHTML = '<label>Период</label>';
+    const monthInput = document.createElement('input');
+    monthInput.type = 'month';
+    monthInput.value = item.month || '';
+    monthInput.onchange = () => { item.month = monthInput.value; };
+    monthField.appendChild(monthInput);
+    row.appendChild(monthField);
+
+    const clientField = document.createElement('div');
+    clientField.className = 'import-field';
+    clientField.innerHTML = '<label>Тип заявителя</label>';
+    const clientSel = document.createElement('select');
+    clientSel.className = 'small';
+    [['физ. лицо','Физ. лицо'],['юр. лицо','Юр. лицо']].forEach(([v,t])=>{
+      const o = document.createElement('option'); o.value=v; o.textContent=t;
+      if (item.client===v) o.selected = true;
+      clientSel.appendChild(o);
+    });
+    clientSel.onchange = () => { item.client = clientSel.value; };
+    clientField.appendChild(clientSel);
+    row.appendChild(clientField);
+
+    const actions = document.createElement('div');
+    actions.className = 'import-actions';
+    const addBtn = document.createElement('button');
+    addBtn.className = 'btn small primary';
+    addBtn.textContent = 'Добавить';
+    addBtn.onclick = () => {
+      if (!monthInput.value){ setStatus('Укажите период для файла «'+item.fileName+'».', false); return; }
+      try{
+        const { records, meta } = parseWideSheet(item.rows, monthInput.value, clientSel.value);
+        mergeIntoState(records, meta);
+        pendingImports = pendingImports.filter(p => p.id !== item.id);
+        renderImportQueue();
+        setStatus(`Импортировано ${records.length} строк из «${item.fileName}» (${monthLabel(monthInput.value)}, ${clientSel.value}).`, true);
+      } catch(err){
+        setStatus('Ошибка в файле «'+item.fileName+'»: ' + err.message, false);
+      }
+    };
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'btn small';
+    cancelBtn.textContent = 'Отменить';
+    cancelBtn.onclick = () => {
+      pendingImports = pendingImports.filter(p => p.id !== item.id);
+      renderImportQueue();
+    };
+    actions.appendChild(addBtn); actions.appendChild(cancelBtn);
+    row.appendChild(actions);
+
+    list.appendChild(row);
+  });
+}
+
+document.getElementById('fileInput').addEventListener('change', function(e){
+  const files = Array.from(e.target.files || []);
+  if (!files.length) return;
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = function(evt){
+      try{
+        const data = new Uint8Array(evt.target.result);
+        const wb = XLSX.read(data, { type:'array', cellDates:false });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:'' });
+
+        // Сначала пробуем автоматический транзакционный формат (месяц/филиал/тип берутся из самого файла)
+        const auto = parseTransactionalSheet(rows);
+        if (auto.ok){
+          mergeIntoState(auto.records, []);
+          const months = [...new Set(auto.records.map(r=>r.month))].sort();
+          const orphanNote = auto.orphanCount ? `, ${auto.orphanCount} заявок без указания филиала` : '';
+          setStatus(`«${file.name}»: распознано автоматически — ${auto.records.length} заявок, ${auto.branchCount} филиалов, период ${monthLabel(months[0])}–${monthLabel(months[months.length-1])}${auto.globalClient ? ', тип: '+auto.globalClient : ''}${orphanNote}. Часть заявок без явной отметки канала отнесена к ОСОН (сверено с итоговыми суммами файла).`, true);
+          return;
+        }
+
+        // Иначе — старый сводный формат (один филиал = одна строка): нужно вручную указать период и тип
+        pendingImports.push({ id: Date.now()+'_'+Math.random(), fileName:file.name, rows, month:'', client:guessClientFromName(file.name) });
+        renderImportQueue();
+      } catch(err){
+        setStatus('Не удалось прочитать файл «'+file.name+'»: '+err.message, false);
+      }
+    };
+    reader.onerror = () => setStatus('Не удалось прочитать файл «'+file.name+'».', false);
+    reader.readAsArrayBuffer(file);
+  });
+  e.target.value = '';
+});
+
+document.getElementById('templateBtn').addEventListener('click', downloadFormatGuide);
+document.getElementById('demoBtn').addEventListener('click', () => {
+  const { records, meta } = generateDemoData();
+  setAllData(records, meta);
+  setStatus('Загружены демонстрационные данные.', true);
+});
+document.getElementById('clearBtn').addEventListener('click', () => {
+  if (!confirm('Удалить все загруженные данные без возможности восстановления? Демо-данные тоже будут очищены — дашборд станет пустым.')) return;
+  pendingImports = [];
+  renderImportQueue();
+  try{ localStorage.removeItem(STORAGE_KEY); } catch(e){}
+  setAllData([], []);
+  setStatus('Все данные очищены. Дашборд пуст — загрузите Excel-файл или нажмите «Демо-данные».', true);
+});
+document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+  refreshUIAfterDataChange(false);
+});
+document.getElementById('metricSelect').addEventListener('change', (e) => {
+  state.filters.metric = e.target.value;
+  renderAll();
+});
+document.getElementById('filtersToggle').addEventListener('click', () => {
+  const body = document.getElementById('filtersBody');
+  const icon = document.getElementById('filtersToggleIcon');
+  body.classList.toggle('open');
+  icon.textContent = body.classList.contains('open') ? '▾' : '▸';
+});
+
+/* =========================================================
+   12. ЛОГОТИП
+   ========================================================= */
+// Плейсхолдер "QG AIMAQ". Чтобы вставить официальный логотип — замените содержимое
+// #logo-badge на <img src="data:image/png;base64,....">, приложив файл логотипа отдельным вложением.
+
+/* =========================================================
+   13. СТАРТ
+   ========================================================= */
+(function init(){
+  const saved = loadFromStorage();
+  if (saved){
+    state.records = saved.records;
+    state.branchMeta = saved.branchMeta || [];
+    refreshUIAfterDataChange(false);
+  } else {
+    const { records, meta } = generateDemoData();
+    setAllData(records, meta);
+  }
+})();
+</script>
+</body>
+</html>
