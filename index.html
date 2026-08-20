@@ -110,9 +110,9 @@
   .filters-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;}
   .filter-group{position:relative;min-width:150px;}
   .filter-label{display:block;font-size:11px;color:var(--gray-500);margin-bottom:5px;text-transform:uppercase;letter-spacing:.4px;}
-  select.plain{
+  .plain{
     width:100%;padding:8px 10px;border:1px solid var(--gray-300);border-radius:8px;
-    background:#fff;font-size:13px;color:var(--gray-900);
+    background:#fff;font-size:13px;color:var(--gray-900);font-family:inherit;
   }
   .ms-btn{
     width:100%;text-align:left;padding:8px 10px;border:1px solid var(--gray-300);border-radius:8px;
@@ -219,12 +219,19 @@
       <h2>Фильтры</h2>
       <div class="filters-row">
         <div class="filter-group">
+          <span class="filter-label">Группировка</span>
+          <select class="plain" id="granularitySelect">
+            <option value="month">По месяцам</option>
+            <option value="day">По дням</option>
+          </select>
+        </div>
+        <div class="filter-group">
           <span class="filter-label">Период с</span>
-          <select class="plain" id="monthFrom"></select>
+          <input type="date" class="plain" id="dateFrom">
         </div>
         <div class="filter-group">
           <span class="filter-label">Период по</span>
-          <select class="plain" id="monthTo"></select>
+          <input type="date" class="plain" id="dateTo">
         </div>
         <div class="filter-group" id="branchFilterGroup">
           <span class="filter-label">Филиал</span>
@@ -260,12 +267,12 @@
   <div class="charts">
     <div class="chart-card">
       <h3>Свод по всем филиалам — по каналам приёма</h3>
-      <div class="desc">Физ. и юр. лица суммарно · ОСОН / egov / egov mobile · по месяцам · <span id="metricNote1"></span></div>
+      <div class="desc" id="chartDesc1"></div>
       <div class="chart-wrap"><canvas id="chartTotal"></canvas></div>
     </div>
     <div class="chart-card">
       <h3>В разрезе филиалов</h3>
-      <div class="desc">Суммарно по каждому производственному филиалу · по месяцам · <span id="metricNote2"></span></div>
+      <div class="desc" id="chartDesc2"></div>
       <div class="chart-wrap"><canvas id="chartBranches"></canvas></div>
     </div>
   </div>
@@ -278,7 +285,11 @@
    1. КОНСТАНТЫ И ЦВЕТА
    ========================================================= */
 const MONTH_SHORT = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
-const CHANNEL_COLORS = { 'ОСОН':'#8892A6', 'egov':'#1B4B8F', 'egov mobile':'#178A82', 'Сайт':'#B08A2E' };
+const CHANNEL_COLORS = { 'ОСОН':'#8892A6', 'egov':'#1B4B8F', 'egov mobile':'#178A82' };
+// «Сайт» намеренно не включён в постоянные KPI/легенду — этот канал приёма не используется.
+// Если в загруженном файле всё же появятся заявки с этим каналом, они не потеряются: попадут
+// в KPI и графики автоматически через ветку «прочие каналы», просто не будут показаны как отдельная
+// карточка по умолчанию.
 const BRANCH_PALETTE = ['#123C69','#1B6FC9','#178A82','#2FA36B','#B08A2E','#B24C63','#6B7280','#7C5CBF','#C0392B','#0E7490','#4B5563','#966A2C'];
 const METRIC_LABELS = { submitted:'поданных', issued:'выданных' };
 const STORAGE_KEY = 'qazaqgaz_tu_dashboard_v1';
@@ -287,6 +298,25 @@ const UNASSIGNED_BRANCH = 'Не определён (филиал не указа
 function monthLabel(ym){
   const [y,m] = ym.split('-').map(Number);
   return MONTH_SHORT[m-1] + " '" + String(y).slice(2);
+}
+function dayLabel(d){
+  const [y,m,day] = d.split('-').map(Number);
+  return String(day).padStart(2,'0') + ' ' + MONTH_SHORT[m-1];
+}
+function buildDayRange(fromStr, toStr){
+  const out = [];
+  const [fy,fm,fd] = fromStr.split('-').map(Number);
+  const [ty,tm,td] = toStr.split('-').map(Number);
+  let cur = Date.UTC(fy, fm-1, fd);
+  const end = Date.UTC(ty, tm-1, td);
+  let guard = 0;
+  while (cur <= end && guard < 3000){
+    const d = new Date(cur);
+    out.push(d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'));
+    cur += 86400000;
+    guard++;
+  }
+  return out;
 }
 function fmtInt(n){ return Math.round(n||0).toLocaleString('ru-RU'); }
 function val(r){ return state.filters.metric === 'issued' ? (r.issued||0) : (r.submitted||0); }
@@ -356,7 +386,7 @@ function generateDemoData(){
           const chVal = clientShare !== null ? Math.round(submitted[channel]*clientShare) : Math.max(0, submitted[channel]-Math.round(submitted[channel]*(0.68+rng()*0.10)));
           if (chVal <= 0) return;
           const issuedVal = Math.max(0, Math.round(chVal * (0.82 + rng()*0.14)));
-          records.push({ month:ym, branch:b.name, client, channel, submitted:chVal, issued:issuedVal });
+          records.push({ month:ym, date:ym+'-01', branch:b.name, client, channel, submitted:chVal, issued:issuedVal });
         });
       });
 
@@ -451,7 +481,7 @@ function parseWideSheet(rows, month, client){
     };
     Object.keys(submitted).forEach(channel => {
       if (submitted[channel] === 0 && issued[channel] === 0) return;
-      records.push({ month, branch, client, channel, submitted:submitted[channel], issued:issued[channel] });
+      records.push({ month, date: month+'-01', branch, client, channel, submitted:submitted[channel], issued:issued[channel] });
     });
     meta.push({
       month, branch, client,
@@ -570,6 +600,7 @@ function parseTransactionalSheet(rows){
     const m = cellA.match(TRANSACTION_DATE_RE);
     if (!m) continue;
     const month = `${m[3]}-${m[2]}`;
+    const date = `${m[3]}-${m[2]}-${m[1]}`;
     const branch = currentBranch || UNASSIGNED_BRANCH;
     if (!currentBranch) orphanCount++;
 
@@ -585,7 +616,7 @@ function parseTransactionalSheet(rows){
     const submitted = colMap.totalSubmitted!==undefined ? num(row[colMap.totalSubmitted]) : 1;
     const issued = colMap.totalIssued!==undefined ? num(row[colMap.totalIssued]) : 0;
 
-    records.push({ month, branch, client, channel, submitted, issued });
+    records.push({ month, date, branch, client, channel, submitted, issued });
   }
 
   if (!records.length) return { ok:false };
@@ -611,10 +642,11 @@ const state = {
   records: [],
   branchMeta: [],
   months: [],
+  dates: [],
   branches: [],
   channels: [],
   clients: [],
-  filters: { monthFrom:null, monthTo:null, branches:new Set(), channels:new Set(), clients:new Set(), metric:'submitted' },
+  filters: { dateFrom:null, dateTo:null, granularity:'month', branches:new Set(), channels:new Set(), clients:new Set(), metric:'submitted' },
 };
 let chartTotal, chartBranches;
 let pendingImports = [];
@@ -640,13 +672,15 @@ function rebuildDimensions(keepFilters){
   const prevClients = state.clients;
 
   state.months = [...new Set(state.records.map(r=>r.month))].sort();
+  state.dates = [...new Set(state.records.map(r=>r.date))].sort();
   state.branches = [...new Set(state.records.map(r=>r.branch))].sort();
   state.channels = [...new Set(state.records.map(r=>r.channel))];
   state.clients = [...new Set(state.records.map(r=>r.client))];
 
   if (!keepFilters){
-    state.filters.monthFrom = state.months[0];
-    state.filters.monthTo = state.months[state.months.length-1];
+    state.filters.dateFrom = state.dates[0];
+    state.filters.dateTo = state.dates[state.dates.length-1];
+    state.filters.granularity = 'month';
     state.filters.branches = new Set(state.branches);
     state.filters.channels = new Set(state.channels);
     state.filters.clients = new Set(state.clients);
@@ -660,15 +694,15 @@ function rebuildDimensions(keepFilters){
     state.filters.branches = reconcile(state.branches, state.filters.branches, prevBranches);
     state.filters.channels = reconcile(state.channels, state.filters.channels, prevChannels);
     state.filters.clients = reconcile(state.clients, state.filters.clients, prevClients);
-    // Период после импорта всегда расширяем на весь доступный диапазон — так новые месяцы сразу видны.
-    state.filters.monthFrom = state.months[0];
-    state.filters.monthTo = state.months[state.months.length-1];
+    // Период после импорта всегда расширяем на весь доступный диапазон — так новые даты сразу видны.
+    state.filters.dateFrom = state.dates[0];
+    state.filters.dateTo = state.dates[state.dates.length-1];
   }
 }
 
 function refreshUIAfterDataChange(keepFilters){
   rebuildDimensions(!!keepFilters);
-  populateMonthSelects();
+  populateDateInputs();
   populateMultiselect('branch', state.branches);
   populateMultiselect('channel', state.channels);
   populateMultiselect('client', state.clients);
@@ -695,21 +729,35 @@ function mergeIntoState(newRecords, newMeta){
 }
 
 /* =========================================================
-   5. UI: СЕЛЕКТЫ ПЕРИОДА
+   5. UI: ПЕРИОД (КАЛЕНДАРЬ) И ГРУППИРОВКА
    ========================================================= */
-function populateMonthSelects(){
-  const fromSel = document.getElementById('monthFrom');
-  const toSel = document.getElementById('monthTo');
-  fromSel.innerHTML = ''; toSel.innerHTML = '';
-  state.months.forEach(m => {
-    const o1 = document.createElement('option'); o1.value = m; o1.textContent = monthLabel(m);
-    const o2 = o1.cloneNode(true);
-    fromSel.appendChild(o1); toSel.appendChild(o2);
-  });
-  fromSel.value = state.filters.monthFrom;
-  toSel.value = state.filters.monthTo;
-  fromSel.onchange = () => { state.filters.monthFrom = fromSel.value; renderAll(); };
-  toSel.onchange = () => { state.filters.monthTo = toSel.value; renderAll(); };
+function populateDateInputs(){
+  const fromInput = document.getElementById('dateFrom');
+  const toInput = document.getElementById('dateTo');
+  const min = state.dates[0] || '';
+  const max = state.dates[state.dates.length-1] || '';
+  fromInput.min = min; fromInput.max = max;
+  toInput.min = min; toInput.max = max;
+  fromInput.value = state.filters.dateFrom || '';
+  toInput.value = state.filters.dateTo || '';
+  fromInput.onchange = () => {
+    if (!fromInput.value) return;
+    state.filters.dateFrom = fromInput.value;
+    if (state.filters.dateFrom > state.filters.dateTo) state.filters.dateTo = state.filters.dateFrom;
+    toInput.value = state.filters.dateTo;
+    renderAll();
+  };
+  toInput.onchange = () => {
+    if (!toInput.value) return;
+    state.filters.dateTo = toInput.value;
+    if (state.filters.dateTo < state.filters.dateFrom) state.filters.dateFrom = state.filters.dateTo;
+    fromInput.value = state.filters.dateFrom;
+    renderAll();
+  };
+
+  const granSel = document.getElementById('granularitySelect');
+  granSel.value = state.filters.granularity;
+  granSel.onchange = () => { state.filters.granularity = granSel.value; renderAll(); };
 }
 
 /* =========================================================
@@ -793,7 +841,7 @@ document.addEventListener('click', (e) => {
 function getFilteredRecords(){
   const f = state.filters;
   return state.records.filter(r =>
-    r.month >= f.monthFrom && r.month <= f.monthTo &&
+    r.date >= f.dateFrom && r.date <= f.dateTo &&
     f.branches.has(r.branch) &&
     f.channels.has(r.channel) &&
     f.clients.has(r.client)
@@ -801,20 +849,60 @@ function getFilteredRecords(){
 }
 function getFilteredMeta(){
   const f = state.filters;
+  // branchMeta хранит только месяц (агрегаты из сводного формата), поэтому сверяем на уровне месяца
+  const monthFrom = f.dateFrom ? f.dateFrom.slice(0,7) : '';
+  const monthTo = f.dateTo ? f.dateTo.slice(0,7) : '';
   return state.branchMeta.filter(m =>
-    m.month >= f.monthFrom && m.month <= f.monthTo &&
+    m.month >= monthFrom && m.month <= monthTo &&
     f.branches.has(m.branch) &&
     f.clients.has(m.client)
   );
 }
-function monthsInRange(){
-  return state.months.filter(m => m >= state.filters.monthFrom && m <= state.filters.monthTo);
+function bucketsInRange(){
+  const f = state.filters;
+  if (!f.dateFrom || !f.dateTo) return [];
+  if (f.granularity === 'day') return buildDayRange(f.dateFrom, f.dateTo);
+  const [fy,fm] = f.dateFrom.split('-').map(Number);
+  const [ty,tm] = f.dateTo.split('-').map(Number);
+  return buildMonthRange(fy, fm, ty, tm);
+}
+function bucketKey(r){ return state.filters.granularity === 'day' ? r.date : r.month; }
+function bucketLabel(b){ return state.filters.granularity === 'day' ? dayLabel(b) : monthLabel(b); }
+function periodWord(){ return state.filters.granularity === 'day' ? 'по дням' : 'по месяцам'; }
+
+/* =========================================================
+   7б. ДИНАМИЧЕСКИЕ ПОДПИСИ (тип заявителя / каналы / период)
+   ========================================================= */
+function clientPhrase(){
+  const sel = state.filters.clients;
+  const hasFiz = sel.has('физ. лицо');
+  const hasYur = sel.has('юр. лицо');
+  const others = [...sel].filter(c => c!=='физ. лицо' && c!=='юр. лицо');
+  let base;
+  if (hasFiz && hasYur) base = 'Физ. и юр. лица';
+  else if (hasFiz) base = 'Физ. лица';
+  else if (hasYur) base = 'Юр. лица';
+  else base = others.length ? others.join(', ') : 'Нет данных';
+  return base + ' суммарно';
+}
+function channelListPhrase(){
+  const order = ['ОСОН','egov','egov mobile','Сайт'];
+  const active = order.filter(ch => state.channels.includes(ch) && state.filters.channels.has(ch));
+  state.channels.forEach(ch => { if (!order.includes(ch) && state.filters.channels.has(ch)) active.push(ch); });
+  return active.length ? active.join(' / ') : 'нет выбранных каналов';
+}
+function updateChartDescriptions(){
+  const metricWord = METRIC_LABELS[state.filters.metric];
+  document.getElementById('chartDesc1').textContent =
+    `${clientPhrase()} · ${channelListPhrase()} · ${periodWord()} · показатель: ${metricWord}`;
+  document.getElementById('chartDesc2').textContent =
+    `${clientPhrase()} · суммарно по каждому производственному филиалу · ${periodWord()} · показатель: ${metricWord}`;
 }
 
 /* =========================================================
    8. KPI
    ========================================================= */
-function renderKPIs(filtered, metaFiltered, months){
+function renderKPIs(filtered, metaFiltered, buckets){
   const container = document.getElementById('kpiRow');
   container.innerHTML = '';
   const metricWord = METRIC_LABELS[state.filters.metric];
@@ -824,10 +912,11 @@ function renderKPIs(filtered, metaFiltered, months){
   filtered.forEach(r => { byChannel[r.channel] = (byChannel[r.channel]||0) + val(r); });
 
   let deltaPct = null;
-  if (months.length >= 2){
-    const lastM = months[months.length-1], prevM = months[months.length-2];
-    const lastSum = filtered.filter(r=>r.month===lastM).reduce((s,r)=>s+val(r),0);
-    const prevSum = filtered.filter(r=>r.month===prevM).reduce((s,r)=>s+val(r),0);
+  const deltaLabel = state.filters.granularity === 'day' ? 'к пред. дню' : 'к пред. месяцу';
+  if (buckets.length >= 2){
+    const lastB = buckets[buckets.length-1], prevB = buckets[buckets.length-2];
+    const lastSum = filtered.filter(r=>bucketKey(r)===lastB).reduce((s,r)=>s+val(r),0);
+    const prevSum = filtered.filter(r=>bucketKey(r)===prevB).reduce((s,r)=>s+val(r),0);
     if (prevSum > 0) deltaPct = ((lastSum - prevSum) / prevSum) * 100;
   }
 
@@ -835,7 +924,7 @@ function renderKPIs(filtered, metaFiltered, months){
   const digitalShare = total > 0 ? (digitalNum/total*100) : null;
 
   const cards = [];
-  cards.push({ label:`Всего ${metricWord}`, value: fmtInt(total), delta: deltaPct, deltaLabel: 'к пред. месяцу' });
+  cards.push({ label:`Всего ${metricWord}`, value: fmtInt(total), delta: deltaPct, deltaLabel });
   Object.keys(CHANNEL_COLORS).forEach(ch => {
     cards.push({ label: ch, value: fmtInt(byChannel[ch]||0), color: CHANNEL_COLORS[ch] });
   });
@@ -868,14 +957,13 @@ function renderKPIs(filtered, metaFiltered, months){
     container.appendChild(el);
   });
 
-  document.getElementById('metricNote1').textContent = 'показатель: ' + metricWord;
-  document.getElementById('metricNote2').textContent = 'показатель: ' + metricWord;
+  updateChartDescriptions();
 }
 
 /* =========================================================
    9. ГРАФИКИ
    ========================================================= */
-function renderChartTotal(filtered, months){
+function renderChartTotal(filtered, buckets){
   const ctx = document.getElementById('chartTotal');
   const channels = Object.keys(CHANNEL_COLORS).filter(ch => state.filters.channels.has(ch));
   state.channels.forEach(ch => { if (!CHANNEL_COLORS[ch] && state.filters.channels.has(ch) && !channels.includes(ch)) channels.push(ch); });
@@ -886,13 +974,13 @@ function renderChartTotal(filtered, months){
       label: ch,
       backgroundColor: color,
       borderColor: color,
-      data: months.map(m => filtered.filter(r => r.month===m && r.channel===ch).reduce((s,r)=>s+val(r),0)),
+      data: buckets.map(b => filtered.filter(r => bucketKey(r)===b && r.channel===ch).reduce((s,r)=>s+val(r),0)),
       borderRadius: 4,
       maxBarThickness: 28,
     };
   });
 
-  const data = { labels: months.map(monthLabel), datasets };
+  const data = { labels: buckets.map(bucketLabel), datasets };
   const options = {
     responsive:true, maintainAspectRatio:false,
     interaction:{ mode:'index', intersect:false },
@@ -901,7 +989,7 @@ function renderChartTotal(filtered, months){
       tooltip:{ callbacks:{ label:(ctx)=> `${ctx.dataset.label}: ${fmtInt(ctx.parsed.y)}` } },
     },
     scales:{
-      x:{ stacked:true, grid:{display:false}, ticks:{font:{size:11}} },
+      x:{ stacked:true, grid:{display:false}, ticks:{font:{size:11}, autoSkip:true, maxRotation:60, maxTicksLimit:31} },
       y:{ stacked:true, grid:{color:'#EEF1F5'}, ticks:{font:{size:11}, callback:(v)=>fmtInt(v)} },
     },
   };
@@ -909,7 +997,7 @@ function renderChartTotal(filtered, months){
   chartTotal = new Chart(ctx, { type:'bar', data, options });
 }
 
-function renderChartBranches(filtered, months){
+function renderChartBranches(filtered, buckets){
   const ctx = document.getElementById('chartBranches');
   const branches = state.branches.filter(b => state.filters.branches.has(b));
 
@@ -919,7 +1007,7 @@ function renderChartBranches(filtered, months){
       label: b.replace(' производственный филиал',''),
       borderColor: color,
       backgroundColor: color,
-      data: months.map(m => filtered.filter(r => r.month===m && r.branch===b).reduce((s,r)=>s+val(r),0)),
+      data: buckets.map(bk => filtered.filter(r => bucketKey(r)===bk && r.branch===b).reduce((s,r)=>s+val(r),0)),
       tension:0.3,
       pointRadius:2,
       pointHoverRadius:4,
@@ -928,7 +1016,7 @@ function renderChartBranches(filtered, months){
     };
   });
 
-  const data = { labels: months.map(monthLabel), datasets };
+  const data = { labels: buckets.map(bucketLabel), datasets };
   const options = {
     responsive:true, maintainAspectRatio:false,
     interaction:{ mode:'index', intersect:false },
@@ -937,7 +1025,7 @@ function renderChartBranches(filtered, months){
       tooltip:{ callbacks:{ label:(ctx)=> `${ctx.dataset.label}: ${fmtInt(ctx.parsed.y)}` } },
     },
     scales:{
-      x:{ grid:{display:false}, ticks:{font:{size:11}} },
+      x:{ grid:{display:false}, ticks:{font:{size:11}, autoSkip:true, maxRotation:60, maxTicksLimit:31} },
       y:{ grid:{color:'#EEF1F5'}, ticks:{font:{size:11}, callback:(v)=>fmtInt(v)} },
     },
   };
@@ -951,10 +1039,10 @@ function renderChartBranches(filtered, months){
 function renderAll(){
   const filtered = getFilteredRecords();
   const metaFiltered = getFilteredMeta();
-  const months = monthsInRange();
-  renderKPIs(filtered, metaFiltered, months);
-  renderChartTotal(filtered, months);
-  renderChartBranches(filtered, months);
+  const buckets = bucketsInRange();
+  renderKPIs(filtered, metaFiltered, buckets);
+  renderChartTotal(filtered, buckets);
+  renderChartBranches(filtered, buckets);
 }
 
 /* =========================================================
