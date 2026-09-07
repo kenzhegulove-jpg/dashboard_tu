@@ -83,6 +83,27 @@
   #uploadStatus.ok{color:#146C43;}
   #uploadStatus.err{color:#B3261E;}
 
+  /* Tabs */
+  .tabs{display:flex;gap:6px;margin-bottom:16px;}
+  .tab-btn{
+    border:1px solid var(--gray-300);background:#fff;color:var(--gray-700);
+    padding:9px 16px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;
+  }
+  .tab-btn.active{background:var(--navy);border-color:var(--navy);color:#fff;}
+  .tab-btn:not(.active):hover{background:var(--gray-100);}
+
+  /* Просроченные ТУ: таблица */
+  .odue-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .odue-table th{
+    text-align:left;padding:8px 10px;border-bottom:2px solid var(--gray-200);
+    color:var(--gray-500);text-transform:uppercase;font-size:10.5px;letter-spacing:.3px;white-space:nowrap;
+  }
+  .odue-table td{padding:7px 10px;border-bottom:1px solid var(--gray-100);vertical-align:top;}
+  .odue-table tr:hover td{background:var(--gray-100);}
+  .odue-table td.days{font-weight:700;text-align:right;white-space:nowrap;}
+  .odue-table td.days.high{color:var(--bad);}
+  .odue-table td.addr{max-width:320px;color:var(--gray-700);}
+
   /* Import queue */
   .import-item{
     border:1px solid var(--gray-200);border-radius:8px;padding:10px 12px;margin-bottom:8px;
@@ -206,11 +227,17 @@
   </header>
   <div id="uploadStatus" style="margin:-10px 0 14px 2px;"></div>
 
+  <div class="tabs">
+    <button class="tab-btn active" id="tabMain">Динамика</button>
+    <button class="tab-btn" id="tabOverdue">Просроченные ТУ</button>
+  </div>
+
   <div class="panel" id="importPanel" style="display:none;">
     <h2>Импорт файлов — укажите период и тип заявителя</h2>
     <div id="importList"></div>
   </div>
 
+  <div id="viewMain">
   <div class="panel">
     <div class="filters-toggle" id="filtersToggle">
       <span>Фильтры</span><span id="filtersToggleIcon">▾</span>
@@ -278,6 +305,50 @@
   </div>
 
   <footer class="note">Данные хранятся локально в этом браузере и обновляются при загрузке новых Excel-файлов. Показатели рассчитываются с учётом выбранных фильтров.</footer>
+  </div>
+
+  <div id="viewOverdue" style="display:none;">
+    <div class="panel">
+      <h2>Просроченные технические условия</h2>
+      <div id="overdueMeta" style="font-size:12px;color:var(--gray-500);margin-bottom:12px;"></div>
+      <div class="filters-row">
+        <div class="filter-group" id="odueBranchFilterGroup">
+          <span class="filter-label">Филиал</span>
+          <button class="ms-btn" id="odueBranchMsBtn">Все филиалы</button>
+          <div class="ms-panel" id="odueBranchMsPanel"></div>
+        </div>
+        <div class="filter-group" id="odueClientFilterGroup">
+          <span class="filter-label">Тип заявителя (оценка)</span>
+          <button class="ms-btn" id="odueClientMsBtn">Все типы</button>
+          <div class="ms-panel" id="odueClientMsPanel"></div>
+        </div>
+        <div class="filter-group" style="min-width:150px;">
+          <span class="filter-label">Мин. дней просрочки</span>
+          <input type="number" class="plain" id="odueMinDays" min="0" step="1" value="0">
+        </div>
+        <div class="filter-group" style="align-self:flex-end;min-width:auto;">
+          <button class="btn primary" id="odueExportBtn">⬇ Скачать в Excel</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpis" id="odueKpiRow" style="grid-template-columns:repeat(3,1fr);"></div>
+
+    <div class="chart-card">
+      <h3>Список просроченных заявок</h3>
+      <div class="desc" id="odueTableNote"></div>
+      <div style="overflow-x:auto;">
+        <table class="odue-table" id="odueTable">
+          <thead>
+            <tr>
+              <th>Филиал</th><th>Номер ТУ</th><th>Абонент</th><th>Тип</th><th>Адрес</th><th>Дней просрочки</th>
+            </tr>
+          </thead>
+          <tbody id="odueTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -623,6 +694,94 @@ function parseTransactionalSheet(rows){
   return { ok:true, records, globalClient, periodLabel, orphanCount, branchCount: new Set(records.map(r=>r.branch)).size };
 }
 
+/* ---------------------------------------------------------
+   Формат «Просроченные ТУ»: плоский список конкретных заявок
+   (филиал/район — строки-заголовки, у каждой просроченной ТУ —
+   своя строка с номером, абонентом, адресом и днями просрочки).
+   Данные не накопительные: каждая новая загрузка — свежий срез
+   «на сегодня», полностью заменяющий предыдущий список.
+   --------------------------------------------------------- */
+function classifyOverdueHeader(raw){
+  const h = normHeader(raw);
+  if (!h) return null;
+  if (h.includes('дней') && h.includes('просроч')) return 'daysOverdue';
+  if (h.includes('номер')){
+    if (h.includes('заявлен')) return 'appNumber';
+    return 'tuNumber';
+  }
+  if (h.includes('дата')){
+    if (h.includes('заявлен')) return 'appDate';
+    return 'tuDate';
+  }
+  if (h.includes('абонент')) return 'subscriber';
+  if (h.includes('адрес')){
+    if (h.includes('казах')) return 'addressKz';
+    return 'address';
+  }
+  if (h.includes('п/п') || h === '№') return 'rowNum';
+  return null;
+}
+function buildOverdueColMap(headerRow){
+  const map = {};
+  headerRow.forEach((cell, idx) => {
+    const type = classifyOverdueHeader(cell);
+    if (type && !(type in map)) map[type] = idx;
+  });
+  return map;
+}
+function guessClientFromSubscriber(name){
+  const s = String(name||'');
+  const low = s.toLowerCase();
+  const legalMarkers = ['тоо','ао ','"ао"','гу ','гкп','ип ','кх ','пк ','оо ','кооператив','товарищество','компания','корпорация','предприятие','акционерное','учреждение','фонд','агентство','филиал','дочерн'];
+  if (/["«]/.test(s)) return 'юр. лицо'; // названия организаций почти всегда в кавычках
+  if (legalMarkers.some(m => low.includes(m))) return 'юр. лицо';
+  return 'физ. лицо';
+}
+
+function parseOverdueSheet(rows){
+  let headerRowIdx = -1, colMap = null;
+  for (let i=0;i<Math.min(rows.length,30);i++){
+    const cm = buildOverdueColMap(rows[i]);
+    if (cm.tuNumber !== undefined && cm.daysOverdue !== undefined){
+      headerRowIdx = i; colMap = cm; break;
+    }
+  }
+  if (headerRowIdx === -1) return { ok:false };
+
+  const reportPeriod = extractPeriodLabel(rows, headerRowIdx);
+  const records = [];
+  let currentBranch = null;
+
+  for (let r = headerRowIdx+1; r < rows.length; r++){
+    const row = rows[r];
+    if (!row) continue;
+    const cellA = row[0];
+    if (cellA === '' || cellA == null) continue;
+
+    if (typeof cellA === 'number'){
+      const subscriber = String(row[colMap.subscriber]||'').trim();
+      records.push({
+        branch: currentBranch || UNASSIGNED_BRANCH,
+        tuNumber: String(row[colMap.tuNumber]||'').trim(),
+        tuDate: String(row[colMap.tuDate]||'').trim(),
+        appNumber: String(row[colMap.appNumber]||'').trim(),
+        appDate: String(row[colMap.appDate]||'').trim(),
+        subscriber,
+        client: guessClientFromSubscriber(subscriber),
+        address: String(row[colMap.address]||'').trim(),
+        addressKz: colMap.addressKz!==undefined ? String(row[colMap.addressKz]||'').trim() : '',
+        daysOverdue: num(row[colMap.daysOverdue]),
+      });
+    } else if (String(cellA).toLowerCase().includes('филиал')){
+      currentBranch = String(cellA).trim();
+    }
+    // строки района/ГХ и прочие служебные строки — пропускаем, филиал не меняем
+  }
+
+  if (!records.length) return { ok:false };
+  return { ok:true, records, reportPeriod, branchCount: new Set(records.map(r=>r.branch)).size };
+}
+
 function downloadFormatGuide(){
   const headers = ['Организация','','','','','Число Поданных ТУ через ОСОН','Число Поданных ТУ Egov','Число Поданных EgovMobile','Число выданных ТУ через ОСОН РГХ','Число выданных ТУ Egov','Число выданных ТУ EgovMobile','Общее число поданных','Общее число выданных','Просроченные','Письма отказы отработано','Удельное количество ТУ, выданных через портал Egov'];
   const sample = [
@@ -647,13 +806,21 @@ const state = {
   channels: [],
   clients: [],
   filters: { dateFrom:null, dateTo:null, granularity:'month', branches:new Set(), channels:new Set(), clients:new Set(), metric:'submitted' },
+  overdueRecords: [],
+  overdueReportPeriod: null,
+  overdueBranches: [],
+  overdueClients: [],
+  overdueFilters: { branches:new Set(), clients:new Set(), minDays:0 },
 };
 let chartTotal, chartBranches;
 let pendingImports = [];
 
 function saveToStorage(){
   try{
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ records: state.records, branchMeta: state.branchMeta }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      records: state.records, branchMeta: state.branchMeta,
+      overdueRecords: state.overdueRecords, overdueReportPeriod: state.overdueReportPeriod,
+    }));
   } catch(e){ /* хранилище недоступно — молча игнорируем */ }
 }
 function loadFromStorage(){
@@ -936,10 +1103,10 @@ function renderKPIs(filtered, metaFiltered, buckets){
     cards.push({ label:`Не определены (без филиала)`, value: fmtInt(unassignedSum) });
   }
 
+  // «Просрочено» на главном экране намеренно не показываем — для этого есть отдельная
+  // вкладка «Просроченные ТУ» с реальным списком заявок (см. renderOverdueView).
   if (metaFiltered.length){
-    const overdueSum = metaFiltered.reduce((s,m)=>s+(m.overdue||0),0);
     const rejSum = metaFiltered.reduce((s,m)=>s+(m.rejections||0),0);
-    cards.push({ label:'Просрочено', value: fmtInt(overdueSum) });
     cards.push({ label:'Отказов обработано', value: fmtInt(rejSum) });
   }
 
@@ -1046,6 +1213,179 @@ function renderAll(){
 }
 
 /* =========================================================
+   10б. ВКЛАДКА «ПРОСРОЧЕННЫЕ ТУ»
+   ========================================================= */
+function rebuildOverdueDimensions(){
+  state.overdueBranches = [...new Set(state.overdueRecords.map(r=>r.branch))].sort();
+  state.overdueClients = [...new Set(state.overdueRecords.map(r=>r.client))];
+  state.overdueFilters.branches = new Set(state.overdueBranches);
+  state.overdueFilters.clients = new Set(state.overdueClients);
+  state.overdueFilters.minDays = 0;
+}
+
+const ODUE_MS_CONFIG = {
+  branch: { key:'branches', btn:'odueBranchMsBtn', panel:'odueBranchMsPanel', allLabel:'Все филиалы', items:()=>state.overdueBranches },
+  client: { key:'clients',  btn:'odueClientMsBtn', panel:'odueClientMsPanel', allLabel:'Все типы', items:()=>state.overdueClients },
+};
+function populateOverdueMultiselect(kind){
+  const cfg = ODUE_MS_CONFIG[kind];
+  const items = cfg.items();
+  const panel = document.getElementById(cfg.panel);
+  panel.innerHTML = '';
+
+  const actions = document.createElement('div');
+  actions.className = 'ms-actions';
+  const allLink = document.createElement('a'); allLink.textContent = 'Выбрать все';
+  const noneLink = document.createElement('a'); noneLink.textContent = 'Снять все';
+  allLink.onclick = () => { state.overdueFilters[cfg.key] = new Set(items); syncOverdueCheckboxes(kind); updateOverdueMsLabels(); renderOverdueView(); };
+  noneLink.onclick = () => { state.overdueFilters[cfg.key] = new Set(); syncOverdueCheckboxes(kind); updateOverdueMsLabels(); renderOverdueView(); };
+  actions.appendChild(allLink); actions.appendChild(noneLink);
+  panel.appendChild(actions);
+
+  items.forEach(item => {
+    const label = document.createElement('label');
+    label.className = 'ms-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = state.overdueFilters[cfg.key].has(item);
+    cb.dataset.value = item;
+    cb.onchange = () => {
+      if (cb.checked) state.overdueFilters[cfg.key].add(item); else state.overdueFilters[cfg.key].delete(item);
+      updateOverdueMsLabels();
+      renderOverdueView();
+    };
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(item));
+    panel.appendChild(label);
+  });
+}
+function syncOverdueCheckboxes(kind){
+  const cfg = ODUE_MS_CONFIG[kind];
+  document.getElementById(cfg.panel).querySelectorAll('input[type=checkbox]').forEach(cb => {
+    cb.checked = state.overdueFilters[cfg.key].has(cb.dataset.value);
+  });
+}
+function updateOverdueMsLabels(){
+  Object.keys(ODUE_MS_CONFIG).forEach(kind => {
+    const cfg = ODUE_MS_CONFIG[kind];
+    const btn = document.getElementById(cfg.btn);
+    const items = cfg.items();
+    const sel = state.overdueFilters[cfg.key].size;
+    btn.textContent = (sel === items.length) ? cfg.allLabel : `Выбрано: ${sel} из ${items.length}`;
+  });
+}
+document.addEventListener('click', (e) => {
+  Object.values(ODUE_MS_CONFIG).forEach(cfg => {
+    const btn = document.getElementById(cfg.btn);
+    const panel = document.getElementById(cfg.panel);
+    if (!btn || !panel) return;
+    if (e.target === btn){
+      const willOpen = !panel.classList.contains('open');
+      document.querySelectorAll('.ms-panel').forEach(p => p.classList.remove('open'));
+      if (willOpen) panel.classList.add('open');
+    } else if (!panel.contains(e.target)){
+      panel.classList.remove('open');
+    }
+  });
+});
+
+function getFilteredOverdue(){
+  const f = state.overdueFilters;
+  const minDays = Number(document.getElementById('odueMinDays').value) || 0;
+  return state.overdueRecords
+    .filter(r => f.branches.has(r.branch) && f.clients.has(r.client) && r.daysOverdue >= minDays)
+    .sort((a,b) => b.daysOverdue - a.daysOverdue);
+}
+
+const ODUE_TABLE_LIMIT = 50;
+
+function renderOverdueView(){
+  const metaEl = document.getElementById('overdueMeta');
+  const kpiRow = document.getElementById('odueKpiRow');
+  const tbody = document.getElementById('odueTableBody');
+  const note = document.getElementById('odueTableNote');
+
+  if (!state.overdueRecords.length){
+    metaEl.textContent = 'Данных нет. Загрузите файл с просроченными ТУ через кнопку «Загрузить Excel» на главном экране.';
+    kpiRow.innerHTML = '';
+    tbody.innerHTML = '';
+    note.textContent = '';
+    return;
+  }
+
+  metaEl.textContent = state.overdueReportPeriod
+    ? `Срез по состоянию на дату отчёта (период выгрузки: ${state.overdueReportPeriod}). Тип заявителя определён приблизительно по названию абонента.`
+    : 'Срез на момент загрузки файла. Тип заявителя определён приблизительно по названию абонента.';
+
+  const filtered = getFilteredOverdue();
+
+  const totalCount = filtered.length;
+  const avgDays = totalCount ? Math.round(filtered.reduce((s,r)=>s+r.daysOverdue,0)/totalCount) : 0;
+  const maxDays = totalCount ? filtered[0].daysOverdue : 0;
+  kpiRow.innerHTML = '';
+  [
+    { label:'Просрочено заявок', value: fmtInt(totalCount) },
+    { label:'Средняя просрочка, дней', value: fmtInt(avgDays) },
+    { label:'Максимальная просрочка, дней', value: fmtInt(maxDays) },
+  ].forEach(c => {
+    const el = document.createElement('div');
+    el.className = 'kpi';
+    el.innerHTML = `<div class="label">${c.label}</div><div class="value">${c.value}</div>`;
+    kpiRow.appendChild(el);
+  });
+
+  tbody.innerHTML = '';
+  filtered.slice(0, ODUE_TABLE_LIMIT).forEach(r => {
+    const tr = document.createElement('tr');
+    const daysClass = r.daysOverdue >= 60 ? 'days high' : 'days';
+    tr.innerHTML = `
+      <td>${r.branch.replace(' производственный филиал','')}</td>
+      <td>${r.tuNumber}</td>
+      <td>${r.subscriber}</td>
+      <td>${r.client === 'юр. лицо' ? 'Юр.' : 'Физ.'}</td>
+      <td class="addr">${r.address}</td>
+      <td class="${daysClass}">${r.daysOverdue}</td>`;
+    tbody.appendChild(tr);
+  });
+  note.textContent = totalCount > ODUE_TABLE_LIMIT
+    ? `Показаны первые ${ODUE_TABLE_LIMIT} из ${totalCount} — полный список доступен в выгрузке Excel.`
+    : `Показаны все ${totalCount} заявок по текущим фильтрам.`;
+}
+
+function exportOverdueExcel(){
+  const filtered = getFilteredOverdue();
+  if (!filtered.length){ setStatus('Нет заявок для выгрузки по текущим фильтрам.', false); return; }
+  const headers = ['Филиал','Номер ТУ','Дата ТУ','Номер заявления','Дата заявления','Абонент','Тип заявителя (оценка)','Адрес','Адрес на казахском','Дней просрочки'];
+  const aoa = [headers, ...filtered.map(r => [
+    r.branch, r.tuNumber, r.tuDate, r.appNumber, r.appDate, r.subscriber, r.client, r.address, r.addressKz, r.daysOverdue,
+  ])];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Просроченные ТУ');
+  XLSX.writeFile(wb, `Просроченные_ТУ_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+function refreshOverdueUI(){
+  rebuildOverdueDimensions();
+  populateOverdueMultiselect('branch');
+  populateOverdueMultiselect('client');
+  updateOverdueMsLabels();
+  document.getElementById('odueMinDays').value = 0;
+  renderOverdueView();
+}
+
+function switchTab(name){
+  document.getElementById('viewMain').style.display = name === 'main' ? '' : 'none';
+  document.getElementById('viewOverdue').style.display = name === 'overdue' ? '' : 'none';
+  document.getElementById('tabMain').classList.toggle('active', name === 'main');
+  document.getElementById('tabOverdue').classList.toggle('active', name === 'overdue');
+}
+document.getElementById('tabMain').addEventListener('click', () => switchTab('main'));
+document.getElementById('tabOverdue').addEventListener('click', () => switchTab('overdue'));
+document.getElementById('odueMinDays').addEventListener('input', renderOverdueView);
+document.getElementById('odueExportBtn').addEventListener('click', exportOverdueExcel);
+
+/* =========================================================
    11. ОЧЕРЕДЬ ИМПОРТА ФАЙЛОВ
    ========================================================= */
 const statusEl = document.getElementById('uploadStatus');
@@ -1144,6 +1484,18 @@ document.getElementById('fileInput').addEventListener('change', function(e){
           return;
         }
 
+        // Затем пробуем формат «Просроченные ТУ» (плоский список с колонкой «дней просрочки»)
+        const overdue = parseOverdueSheet(rows);
+        if (overdue.ok){
+          state.overdueRecords = overdue.records;
+          state.overdueReportPeriod = overdue.reportPeriod || null;
+          saveToStorage();
+          refreshOverdueUI();
+          switchTab('overdue');
+          setStatus(`«${file.name}»: распознан список просроченных ТУ — ${overdue.records.length} заявок, ${overdue.branchCount} филиалов${overdue.reportPeriod ? ', период: '+overdue.reportPeriod : ''}. Открыта вкладка «Просроченные ТУ».`, true);
+          return;
+        }
+
         // Иначе — старый сводный формат (один филиал = одна строка): нужно вручную указать период и тип
         pendingImports.push({ id: Date.now()+'_'+Math.random(), fileName:file.name, rows, month:'', client:guessClientFromName(file.name) });
         renderImportQueue();
@@ -1169,6 +1521,9 @@ document.getElementById('clearBtn').addEventListener('click', () => {
   renderImportQueue();
   try{ localStorage.removeItem(STORAGE_KEY); } catch(e){}
   setAllData([], []);
+  state.overdueRecords = [];
+  state.overdueReportPeriod = null;
+  refreshOverdueUI();
   setStatus('Все данные очищены. Дашборд пуст — загрузите Excel-файл или нажмите «Демо-данные».', true);
 });
 document.getElementById('resetFiltersBtn').addEventListener('click', () => {
@@ -1204,6 +1559,11 @@ document.getElementById('filtersToggle').addEventListener('click', () => {
     const { records, meta } = generateDemoData();
     setAllData(records, meta);
   }
+  if (saved && Array.isArray(saved.overdueRecords) && saved.overdueRecords.length){
+    state.overdueRecords = saved.overdueRecords;
+    state.overdueReportPeriod = saved.overdueReportPeriod || null;
+  }
+  refreshOverdueUI();
 })();
 </script>
 </body>
