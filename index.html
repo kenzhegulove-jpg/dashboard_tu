@@ -6,6 +6,7 @@
 <title>QazaqGaz Aimaq — Дашборд приёма заявлений на технические условия</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <style>
   :root{
     --navy:#122644;
@@ -152,7 +153,7 @@
   .ms-item{display:flex;align-items:center;gap:8px;padding:6px 4px;border-radius:6px;font-size:13px;cursor:pointer;}
   .ms-item:hover{background:var(--gray-100);}
   .ms-item input{width:16px;height:16px;flex:0 0 auto;}
-  .filters-footer{display:flex;justify-content:flex-end;margin-top:12px;}
+  .filters-footer{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:12px;}
 
   /* KPI cards */
   .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px;}
@@ -285,6 +286,8 @@
       </div>
       <div class="filters-footer">
         <button class="btn small" id="resetFiltersBtn">Сбросить фильтры</button>
+        <button class="btn small" id="exportExcelBtn">⬇ Данные в Excel</button>
+        <button class="btn small" id="exportPdfBtn">⬇ Слайд в PDF</button>
       </div>
     </div>
   </div>
@@ -1211,6 +1214,235 @@ function renderAll(){
   renderChartTotal(filtered, buckets);
   renderChartBranches(filtered, buckets);
 }
+
+/* =========================================================
+   10а. ЭКСПОРТ СЛАЙДА (PPTX / PDF) ПО ТЕКУЩИМ ФИЛЬТРАМ
+   ========================================================= */
+const EXPORT_SLIDE_TITLE = 'Приём заявлений на технические условия';
+const EXPORT_BRAND = 'АО «QazaqGaz Aimaq»';
+
+// Карточки для слайда — те же данные, что и на главном экране, но без «Отказов
+// обработано», без канала «ОСОН» и без «Не определены (без филиала)» (по запросу
+// для экспортного слайда). «Просрочено» на главном дашборде и так не считается —
+// см. renderKPIs.
+function computeExportCards(){
+  const filtered = getFilteredRecords();
+  const metricWord = METRIC_LABELS[state.filters.metric];
+  const total = filtered.reduce((s,r)=>s+val(r),0);
+  const byChannel = {};
+  filtered.forEach(r => { byChannel[r.channel] = (byChannel[r.channel]||0) + val(r); });
+  const digitalNum = (byChannel['egov']||0) + (byChannel['egov mobile']||0);
+  const digitalShare = total > 0 ? (digitalNum/total*100) : null;
+
+  const cards = [];
+  cards.push({ label:`Всего ${metricWord}`, value: fmtInt(total) });
+  Object.keys(CHANNEL_COLORS).forEach(ch => {
+    if (ch === 'ОСОН') return;
+    cards.push({ label: ch, value: fmtInt(byChannel[ch]||0) });
+  });
+  state.channels.forEach(ch => { if (!CHANNEL_COLORS[ch]) cards.push({ label: ch, value: fmtInt(byChannel[ch]||0) }); });
+  if (digitalShare !== null) cards.push({ label:'Доля Egov + Egov mobile', value: digitalShare.toFixed(1)+'%' });
+
+  return cards;
+}
+function buildExportCaption(){
+  const metricWord = METRIC_LABELS[state.filters.metric];
+  const f = state.filters;
+  let periodStr = '';
+  if (f.dateFrom && f.dateTo){
+    const fmt = (d) => { const [y,m,dd] = d.split('-'); return `${dd}.${m}.${y}`; };
+    periodStr = `период: ${fmt(f.dateFrom)}–${fmt(f.dateTo)}`;
+  }
+  return [clientPhrase(), channelListPhrase(), `показатель: ${metricWord}`, periodStr].filter(Boolean).join(' · ');
+}
+function exportFileNameBase(){
+  const d = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  return `Приём_заявок_ТУ_${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+}
+
+// Слайд для PDF рисуется целиком на offscreen-канвасе (Canvas 2D fillText), а не
+// текстовыми командами jsPDF: у стандартных шрифтов jsPDF (helvetica и т.п.) нет
+// кириллических глифов, из-за чего русский/казахский текст превращался в "кракозябры".
+// Canvas2D использует системные шрифты браузера — кириллица рендерится корректно, —
+// и уже готовую картинку мы просто вставляем в PDF как изображение.
+function wrapCanvasText(ctx, text, maxWidth){
+  const words = String(text).split(' ');
+  const lines = [];
+  let cur = '';
+  words.forEach(w => {
+    const test = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(test).width > maxWidth && cur){
+      lines.push(cur);
+      cur = w;
+    } else {
+      cur = test;
+    }
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+function roundRectPath(ctx, x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+function renderExportCanvas(){
+  const cards = computeExportCards();
+  const caption = buildExportCaption();
+  const chartTotalEl = document.getElementById('chartTotal');
+  const chartBranchesEl = document.getElementById('chartBranches');
+
+  // 1 условная единица = 0.01 дюйма слайда 13.33 x 7.5 дюйма (16:9)
+  const W = 1333, H = 750;
+  const scale = 2; // для чёткости при печати/просмотре
+  const canvas = document.createElement('canvas');
+  canvas.width = W*scale; canvas.height = H*scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, W, H);
+
+  // Бренд-плашка сверху слева
+  roundRectPath(ctx, 40, 30, 50, 50, 6);
+  ctx.fillStyle = '#122644'; ctx.fill();
+  ctx.fillStyle = '#FFFFFF'; ctx.font = 'bold 15px Arial'; ctx.textAlign = 'center';
+  ctx.fillText('QG', 65, 60);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#6B7280'; ctx.font = '13px Arial';
+  ctx.fillText(EXPORT_BRAND, 100, 50);
+
+  // Заголовок
+  ctx.fillStyle = '#122644'; ctx.font = 'bold 26px Arial';
+  ctx.fillText(EXPORT_SLIDE_TITLE, 40, 100);
+
+  // Подпись с фильтрами/периодом
+  ctx.fillStyle = '#6B7280'; ctx.font = '13px Arial';
+  ctx.fillText(caption, 40, 125);
+
+  // KPI-карточки
+  const marginX = 40, cardY = 150, cardH = 85, gap = 15;
+  const n = cards.length || 1;
+  const cardW = (W - marginX*2 - gap*(n-1)) / n;
+  cards.forEach((c, i) => {
+    const x = marginX + i*(cardW+gap);
+    roundRectPath(ctx, x, cardY, cardW, cardH, 6);
+    ctx.fillStyle = '#F7F8FA'; ctx.fill();
+    ctx.strokeStyle = '#E4E7EC'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = '#6B7280'; ctx.font = '11px Arial';
+    const labelLines = wrapCanvasText(ctx, c.label, cardW-20).slice(0,2);
+    labelLines.forEach((line, li) => ctx.fillText(line, x+10, cardY+22+li*14));
+
+    ctx.fillStyle = '#122644'; ctx.font = 'bold 20px Arial';
+    ctx.fillText(c.value, x+10, cardY+68);
+  });
+
+  // Диаграммы
+  const chartsY = cardY + cardH + 25;
+  const chartsH = H - chartsY - 30;
+  const chartGap = 30;
+  const chartW = (W - marginX*2 - chartGap) / 2;
+  [
+    { el: chartTotalEl, title:'Свод по всем филиалам — по каналам приёма' },
+    { el: chartBranchesEl, title:'В разрезе филиалов' },
+  ].forEach((c, i) => {
+    const x = marginX + i*(chartW+chartGap);
+    ctx.fillStyle = '#1F2937'; ctx.font = 'bold 13px Arial';
+    ctx.fillText(c.title, x, chartsY+12);
+
+    const imgAreaY = chartsY + 25, imgAreaH = chartsH - 25;
+    const srcW = c.el.width || 600, srcH = c.el.height || 340;
+    const ratio = srcW / srcH;
+    let dispW = chartW, dispH = dispW / ratio;
+    if (dispH > imgAreaH){ dispH = imgAreaH; dispW = dispH * ratio; }
+    const offsetX = x + (chartW - dispW)/2;
+    ctx.drawImage(c.el, offsetX, imgAreaY, dispW, dispH);
+  });
+
+  return canvas;
+}
+
+function exportSlidePDF(){
+  if (typeof window.jspdf === 'undefined'){
+    setStatus('Не удалось загрузить библиотеку для экспорта в PDF. Проверьте подключение к интернету и попробуйте ещё раз.', false);
+    return;
+  }
+  const { jsPDF } = window.jspdf;
+  const canvas = renderExportCanvas();
+  const doc = new jsPDF({ orientation:'landscape', unit:'in', format:[13.333,7.5] });
+  doc.addImage(canvas.toDataURL('image/png', 1.0), 'PNG', 0, 0, 13.333, 7.5);
+  doc.save(exportFileNameBase() + '.pdf');
+  setStatus('Слайд выгружен в PDF.', true);
+}
+
+// Экспорт в Excel — вместо PPTX (который ненадёжно грузился с CDN). Даёт реальные
+// таблицы с данными по каналам и по филиалам за выбранный период, с которыми можно
+// дальше работать (сводные таблицы, свои графики) прямо в Excel.
+function exportSlideExcel(){
+  if (typeof XLSX === 'undefined'){
+    setStatus('Библиотека Excel не загрузилась. Проверьте подключение к интернету и попробуйте ещё раз.', false);
+    return;
+  }
+  const filtered = getFilteredRecords();
+  const buckets = bucketsInRange();
+  const cards = computeExportCards();
+  const caption = buildExportCaption();
+
+  const wb = XLSX.utils.book_new();
+
+  const summaryRows = [
+    [EXPORT_BRAND],
+    [EXPORT_SLIDE_TITLE],
+    [caption],
+    [],
+    ['Показатель', 'Значение'],
+  ];
+  cards.forEach(c => summaryRows.push([c.label, c.value]));
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  wsSummary['!cols'] = [{ wch:34 }, { wch:18 }];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Сводка');
+
+  const channels = Object.keys(CHANNEL_COLORS).filter(ch => state.filters.channels.has(ch));
+  state.channels.forEach(ch => { if (!CHANNEL_COLORS[ch] && state.filters.channels.has(ch) && !channels.includes(ch)) channels.push(ch); });
+  const chanRows = [['Период', ...channels, 'Итого']];
+  buckets.forEach(b => {
+    const row = [bucketLabel(b)];
+    let sum = 0;
+    channels.forEach(ch => {
+      const v = filtered.filter(r => bucketKey(r)===b && r.channel===ch).reduce((s,r)=>s+val(r),0);
+      row.push(v); sum += v;
+    });
+    row.push(sum);
+    chanRows.push(row);
+  });
+  const wsChan = XLSX.utils.aoa_to_sheet(chanRows);
+  wsChan['!cols'] = [{ wch:14 }, ...channels.map(()=>({ wch:12 })), { wch:12 }];
+  XLSX.utils.book_append_sheet(wb, wsChan, 'По каналам');
+
+  const branches = state.branches.filter(b => state.filters.branches.has(b));
+  const branchRows = [['Период', ...branches.map(b => b.replace(' производственный филиал',''))]];
+  buckets.forEach(b => {
+    const row = [bucketLabel(b)];
+    branches.forEach(br => {
+      row.push(filtered.filter(r => bucketKey(r)===b && r.branch===br).reduce((s,r)=>s+val(r),0));
+    });
+    branchRows.push(row);
+  });
+  const wsBranch = XLSX.utils.aoa_to_sheet(branchRows);
+  wsBranch['!cols'] = [{ wch:14 }, ...branches.map(()=>({ wch:16 }))];
+  XLSX.utils.book_append_sheet(wb, wsBranch, 'По филиалам');
+
+  XLSX.writeFile(wb, exportFileNameBase() + '.xlsx');
+  setStatus('Данные выгружены в Excel.', true);
+}
+document.getElementById('exportExcelBtn').addEventListener('click', exportSlideExcel);
+document.getElementById('exportPdfBtn').addEventListener('click', exportSlidePDF);
 
 /* =========================================================
    10б. ВКЛАДКА «ПРОСРОЧЕННЫЕ ТУ»
